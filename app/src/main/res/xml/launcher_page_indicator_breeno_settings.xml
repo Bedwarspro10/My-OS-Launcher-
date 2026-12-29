@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <androidx.preference.Preference
+        android:layout="@layout/oplus_preference_header"
+        android:selectable="false"/>
+    <com.coui.appcompat.preference.COUIPreferenceCategory
+        android:enabled="true"
+        android:key="key_category_launcher_page_indicator_hint"
+        app:isFirstCategory="true">
+        <com.android.launcher.settings.LauncherPageIndicatorHintPreference
+            android:persistent="false"
+            android:key="key_launcher_page_indicator_hint"/>
+        <com.coui.appcompat.preference.COUISwitchPreference
+            android:persistent="false"
+            android:title="@string/page_indicator_breeno_menu_title"
+            android:key="page_indicator_show_ask_xiaobu"
+            android:defaultValue="true"/>
+        <com.coui.appcompat.preference.COUIMenuPreference
+            android:persistent="true"
+            android:title="@string/page_indicator_additional_features_title"
+            android:key="page_indicator_additional_features"/>
+    </com.coui.appcompat.preference.COUIPreferenceCategory>
+    <com.coui.appcompat.preference.COUIPreferenceCategory
+        android:key="key_category_page_indicator_breeno_settings"
+        app:isFirstCategory="true">
+        <com.coui.appcompat.preference.COUISwitchPreference
+            android:persistent="false"
+            android:title="@string/page_indicator_message_notification_title"
+            android:key="page_indicator_breeno_message_notification"
+            android:summary="@string/page_indicator_message_notification_description"
+            android:defaultValue="true"/>
+    </com.coui.appcompat.preference.COUIPreferenceCategory>
+</androidx.preference.PreferenceScreen>

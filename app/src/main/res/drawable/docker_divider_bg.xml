@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/hotseat_divider_bg_color"/>
+    <size android:height="@dimen/hotseat_divider_bg_height"/>
+    <size android:width="@dimen/hotseat_divider_bg_width"/>
+    <corners android:radius="@dimen/hotseat_divider_bg_radius"/>
+</shape>

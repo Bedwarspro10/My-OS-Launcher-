@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <com.coui.appcompat.preference.COUIPreferenceCategory
+        android:key="category_bottom_search_switch"
+        app:isFirstCategory="true">
+        <com.coui.appcompat.preference.COUISwitchPreference
+            android:title="@string/dock_search_switch_title"
+            android:key="key_bottom_search_switch"/>
+    </com.coui.appcompat.preference.COUIPreferenceCategory>
+    <com.coui.appcompat.preference.COUIPreferenceCategory
+        android:key="category_bottom_search_custom"
+        app:isFirstCategory="true">
+        <com.coui.appcompat.preference.COUIJumpPreference
+            android:title="@string/bottom_search_custom_title"
+            android:key="key_bottom_search_custom"
+            android:summary="@string/bottom_search_custom_summary"/>
+    </com.coui.appcompat.preference.COUIPreferenceCategory>
+</androidx.preference.PreferenceScreen>

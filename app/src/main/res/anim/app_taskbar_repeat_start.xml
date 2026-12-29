@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shareInterpolator="false"
+    android:zAdjustment="top">
+    <scale
+        android:interpolator="@anim/interpolator_taskbar_in"
+        android:duration="217"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:fillBefore="true"
+        android:fillAfter="false"
+        android:startOffset="0"
+        android:fromXScale="100%"
+        android:toXScale="98%"
+        android:fromYScale="100%"
+        android:toYScale="98%"
+        android:fillEnabled="true"/>
+    <scale
+        android:interpolator="@anim/interpolator_taskbar_out"
+        android:duration="400"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:fillBefore="false"
+        android:fillAfter="true"
+        android:startOffset="218"
+        android:fromXScale="98%"
+        android:toXScale="100%"
+        android:fromYScale="98%"
+        android:toYScale="100%"
+        android:fillEnabled="true"/>
+</set>

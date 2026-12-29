@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+    <include
+        android:id="@+id/ll_form_folder"
+        android:layout_width="@dimen/togglebar_main_ui_list_item_width"
+        android:layout_height="wrap_content"
+        app:layout_constraintEnd_toStartOf="@+id/ll_remove"
+        app:layout_constraintHorizontal_bias="0.5"
+        app:layout_constraintHorizontal_chainStyle="packed"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        layout="@layout/toggle_bar_main_ui_item"/>
+    <include
+        android:id="@+id/ll_remove"
+        android:layout_width="@dimen/togglebar_main_ui_list_item_width"
+        android:layout_height="wrap_content"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@+id/ll_form_folder"
+        app:layout_constraintTop_toTopOf="parent"
+        layout="@layout/toggle_bar_main_ui_item"/>
+</androidx.constraintlayout.widget.ConstraintLayout>

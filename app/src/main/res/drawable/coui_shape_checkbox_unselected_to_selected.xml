@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:drawable="@drawable/_coui_shape_checkbox_unselected_to_selected__0_res_0x7f0802b4">
+    <target
+        android:name="_R_G_L_3_G_D_0_P_0"
+        android:animation="@drawable/_coui_shape_checkbox_unselected_to_selected__1_res_0x7f0802b5"/>
+    <target
+        android:name="_R_G_L_3_G_N_1_T_0"
+        android:animation="@drawable/_coui_shape_checkbox_unselected_to_selected__4_res_0x7f0802cd"/>
+    <target
+        android:name="_R_G_L_2_G_N_1_T_0"
+        android:animation="@drawable/_coui_shape_checkbox_unselected_to_selected__9_res_0x7f0802d2"/>
+    <target
+        android:name="_R_G_L_1_G_D_0_P_0"
+        android:animation="@drawable/_coui_shape_checkbox_unselected_to_selected__14_res_0x7f0802ba"/>
+    <target
+        android:name="_R_G_L_1_G_N_1_T_0"
+        android:animation="@drawable/_coui_shape_checkbox_unselected_to_selected__17_res_0x7f0802bd"/>
+    <target
+        android:name="_R_G_L_0_G_D_0_P_0"
+        android:animation="@drawable/_coui_shape_checkbox_unselected_to_selected__22_res_0x7f0802c3"/>
+    <target
+        android:name="_R_G_L_0_G_N_1_T_0"
+        android:animation="@drawable/_coui_shape_checkbox_unselected_to_selected__25_res_0x7f0802c6"/>
+    <target
+        android:name="time_group"
+        android:animation="@drawable/_coui_shape_checkbox_unselected_to_selected__30_res_0x7f0802cc"/>
+</animated-vector>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.android.launcher3.viewcontainer.ShortcutContainer xmlns:android="http://schemas.android.com/apk/res/android" xmlns:launcher="http://schemas.android.com/apk/res-auto"
+    android:orientation="vertical"
+    android:id="@+id/view_container"
+    android:focusable="true"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:descendantFocusability="blocksDescendants"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:defaultFocusHighlightEnabled="false">
+    <com.android.launcher3.viewcontainer.GridRecyclerView
+        android:id="@+id/recyclerView"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"/>
+    <ImageView
+        android:id="@+id/transition_img"
+        android:visibility="invisible"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"/>
+    <com.android.launcher3.OplusBubbleTextView
+        android:textColor="@color/oplus_launcher_mainmenu_default_text_color"
+        android:gravity="top|center_horizontal"
+        android:layout_gravity="bottom|center_horizontal"
+        android:id="@+id/container_name"
+        android:focusable="false"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        launcher:iconDisplay="view_container"
+        launcher:isTextColorByWallpaper="true"/>
+</com.android.launcher3.viewcontainer.ShortcutContainer>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:orientation="vertical"
+    android:background="@drawable/popup_container_background"
+    android:paddingTop="12dp"
+    android:paddingBottom="20dp"
+    android:layout_width="226dp"
+    android:layout_height="wrap_content"
+    android:paddingHorizontal="16dp">
+    <com.android.launcher.views.NestedScrollingParentRelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+        <com.android.launcher.views.VHPageScrollRecyclerView
+            android:id="@+id/page_recyclerview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"/>
+    </com.android.launcher.views.NestedScrollingParentRelativeLayout>
+    <com.coui.appcompat.indicator.COUIPageIndicator2
+        android:layout_gravity="bottom|center_horizontal"
+        android:id="@+id/edit_page_indicator"
+        android:focusable="false"
+        android:visibility="gone"
+        android:clickable="false"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:forceDarkAllowed="false"
+        app:dotSize="6dp"/>
+</LinearLayout>

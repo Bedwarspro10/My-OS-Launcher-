@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<filter-conf>
+    <!-- assets中新增业务，该版本号不能更新，正式推送时，该版本号需要增加 -->
+    <version>2026081101</version>
+    <isOpen>1</isOpen>
+    <filter-name>app_launcher_dock_ota_rus_config</filter-name>
+
+    <!--
+    用途：AK/Reno OTA 内置 Dock + DockOtaDialogActivity 弹窗共用云控
+    -1: 未配置，走本地 Feature/业务逻辑
+     0: 强制关闭（不显示 Dock、不弹窗）
+     1: 允许（仍须满足本地机型/OTA 等前置条件）
+    -->
+    <config-list name="launcher_dock_ota_config">
+        <config name="launcher_dock_ota_enable">1</config>
+    </config-list>
+</filter-conf>

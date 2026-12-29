@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/taskbar_divider_bg_light"/>
+    <size android:height="@dimen/oplus_taskbar_vertical_divider_height"/>
+    <size android:width="@dimen/oplus_taskbar_vertical_divider_width"/>
+    <corners android:radius="@dimen/oplus_taskbar_vertical_divider_radius"/>
+</shape>

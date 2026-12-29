@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:ordering="together">
+    <objectAnimator
+        android:interpolator="@drawable/_gesture_tutorial_loop_overview__1_res_0x7f080382"
+        android:duration="1000"
+        android:startOffset="0"
+        android:valueFrom="0.25"
+        android:valueTo="0.75"
+        android:valueType="floatType"
+        android:propertyName="fillAlpha"/>
+    <objectAnimator
+        android:interpolator="@drawable/_gesture_tutorial_loop_overview__2_res_0x7f080383"
+        android:duration="1000"
+        android:startOffset="1000"
+        android:valueFrom="0.75"
+        android:valueTo="0.25"
+        android:valueType="floatType"
+        android:propertyName="fillAlpha"/>
+</set>

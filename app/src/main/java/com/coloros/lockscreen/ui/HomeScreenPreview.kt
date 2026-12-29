@@ -255,7 +255,7 @@ internal fun FolderLayer() {
                     .clip(RoundedCornerShape(30.dp)) // Exact dimen: folder_content_background_radius = 30dp
                     .clickable(remember { MutableInteractionSource() }, null) {},
             ) {
-                LauncherGlass(Modifier.fillMaxSize(), RoundedCornerShape(30.dp), OplusHome.FolderTint, stroked = true)
+                FolderGlass(Modifier.fillMaxSize(), RoundedCornerShape(30.dp))
                 Box(Modifier.fillMaxSize()) {
                     HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
                         Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 16.dp)) {
@@ -659,6 +659,51 @@ internal fun rememberLauncherBackdrop(base: BlurredWallpaper?): BlurredWallpaper
 }
 
 /** display_fragment_shader.glsl (mode 1, "only mask") over the wallpaper slice behind this surface. */
+/** Clear folder glass: saturated blurred wallpaper, a very light tint and a lit rim. */
+@Composable
+internal fun FolderGlass(
+    modifier: Modifier,
+    shape: Shape,
+    content: @Composable BoxScope.() -> Unit = {}
+) {
+    val blurred = com.coloros.lockscreen.ui.posteffect.LocalBlurredWallpaper.current
+    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val vivid = remember {
+        androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+            androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1.35f) }
+        )
+    }
+    Box(modifier.onGloballyPositioned { origin = it.positionInRoot() }.clip(shape)) {
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            blurred?.let {
+                drawImage(
+                    image = it.bitmap.asImageBitmap(),
+                    dstOffset = androidx.compose.ui.unit.IntOffset(-origin.x.toInt(), -origin.y.toInt()),
+                    dstSize = androidx.compose.ui.unit.IntSize(
+                        (it.bitmap.width * it.scale).toInt(),
+                        (it.bitmap.height * it.scale).toInt(),
+                    ),
+                    colorFilter = vivid,
+                )
+            }
+            drawRect(Color.White.copy(alpha = 0.10f))
+        }
+        content()
+        Box(
+            Modifier.matchParentSize().border(
+                1.dp,
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.55f),
+                    0.25f to Color.White.copy(alpha = 0.12f),
+                    0.75f to Color.White.copy(alpha = 0.08f),
+                    1f to Color.White.copy(alpha = 0.40f),
+                ),
+                shape,
+            )
+        )
+    }
+}
+
 @Composable
 internal fun LauncherGlass(
     modifier: Modifier,
@@ -823,7 +868,7 @@ private fun WorkspaceItem(
                 LongPressResize.onDrag = resizeTo
                 LongPressResize.onEnd = onResizeEnd
                 LongPressResize.content = { modifier ->
-                    if (cell.folder) LauncherGlass(modifier, RoundedCornerShape(radius), OplusHome.FolderTint, stroked = true) {
+                    if (cell.folder) FolderGlass(modifier, RoundedCornerShape(radius)) {
                         FolderTiles(cell.apps, w, h, cell.spanX, cell.spanY)
                     } else Box(modifier) { IconTile(cell.apps.first(), w, h) }
                 }
@@ -831,7 +876,7 @@ private fun WorkspaceItem(
         }
         if (cell.folder) {
             val folderShape = RoundedCornerShape(if (single) 16.dp else 30.dp)
-            LauncherGlass(touch, folderShape, OplusHome.FolderTint, stroked = true) {
+            FolderGlass(touch, folderShape) {
                 FolderTiles(cell.apps, w, h, cell.spanX, cell.spanY)
             }
         } else {

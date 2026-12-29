@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ColorOS 17 Launcher</string>
+    <string name="settings_button_text">Home Screen Settings</string>
+    <string name="launcher_setting">Home screen settings</string>
+    <string name="oplus_clear_all_botton">Close</string>
+</resources>

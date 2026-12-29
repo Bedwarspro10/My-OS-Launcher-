@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Exact values extracted from ColorOS 17 res/values/integers.xml -->
+    <integer name="config_slantEffectMaxRotation">167</integer>
+    <integer name="togglebar_state_toolbar_button_min_textsize">8</integer>
+</resources>

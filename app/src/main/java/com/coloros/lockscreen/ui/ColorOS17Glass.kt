@@ -1,5 +1,12 @@
 package com.coloros.lockscreen.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
+
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
@@ -467,24 +474,122 @@ fun OplusLaunchableButton(
     modifier: Modifier = Modifier,
     isLightScene: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    holdOnly: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    val scaleAnim = remember { androidx.compose.animation.core.Animatable(1f) }
+    val dragX = remember { androidx.compose.animation.core.Animatable(0f) }
+    val dragY = remember { androidx.compose.animation.core.Animatable(0f) }
+    val glowAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    var glowPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val latestClick by rememberUpdatedState(onClick)
+    val latestLongClick by rememberUpdatedState(onLongClick)
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+
     val layers: @Composable BoxScope.() -> Unit = {
         // Verbatim OEM vector drawables (layer ids 0xcc fill #808080 @0.3, 0xcd stroke #FFF @0.1)
         Image(painterResource(R.drawable.affordance_background_circle), null, Modifier.fillMaxSize())
         Image(painterResource(R.drawable.affordance_background_circle_stroke), null, Modifier.fillMaxSize())
+        // Continuous finger-tracking radial glow overlay
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val a = glowAlpha.value
+            if (a > 0.01f) {
+                val center = if (glowPos == androidx.compose.ui.geometry.Offset.Zero) {
+                    androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+                } else glowPos
+                drawCircle(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.55f * a),
+                            Color.White.copy(alpha = 0.14f * a),
+                            Color.Transparent,
+                        ),
+                        center = center,
+                        radius = size.maxDimension * 0.95f,
+                    ),
+                    radius = size.maxDimension * 0.95f,
+                    center = center,
+                )
+            }
+        }
+        OemSpotlightOverlay(Modifier.fillMaxSize())
         CompositionLocalProvider(
             LocalContentColor provides if (isLightScene) Color(0xFF000000) else Color(0xFFFFFFFF)
         ) {
             content()
         }
     }
-    val base = modifier
+
+    val interactiveMod = modifier
         .size(48.dp)
-        .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        .graphicsLayer {
+            val rx = OemSpringPhysics.rubberBand(dragX.value, 0.55f, 120f)
+            val ry = OemSpringPhysics.rubberBand(dragY.value, 0.55f, 120f)
+            val stretch = (kotlin.math.hypot(rx, ry) / 140f).coerceAtMost(0.22f)
+            val sx = scaleAnim.value + (if (kotlin.math.abs(rx) > kotlin.math.abs(ry)) stretch else -stretch * 0.4f)
+            val sy = scaleAnim.value + (if (kotlin.math.abs(ry) > kotlin.math.abs(rx)) stretch else -stretch * 0.4f)
+            translationX = rx * 0.55f
+            translationY = ry * 0.55f
+            scaleX = sx
+            scaleY = sy
+        }
+        .pointerInput(holdOnly) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                glowPos = down.position
+                var activated = false
+                val holdJob = scope.launch {
+                    glowAlpha.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 420f))
+                }
+                val scaleJob = scope.launch {
+                    scaleAnim.animateTo(1.22f, androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 360f))
+                }
+                val triggerJob = if (latestLongClick != null) {
+                    scope.launch {
+                        kotlinx.coroutines.delay(420L)
+                        activated = true
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        scaleAnim.animateTo(1.36f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 480f))
+                        latestLongClick?.invoke()
+                    }
+                } else null
+
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (change.pressed) {
+                        val delta = change.position - down.position
+                        glowPos = change.position
+                        scope.launch { dragX.snapTo(delta.x) }
+                        scope.launch { dragY.snapTo(delta.y) }
+                    } else {
+                        break
+                    }
+                }
+                holdJob.cancel()
+                scaleJob.cancel()
+                triggerJob?.cancel()
+                if (!activated && !holdOnly) {
+                    latestClick()
+                }
+                scope.launch {
+                    dragX.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.58f, stiffness = 320f))
+                }
+                scope.launch {
+                    dragY.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.58f, stiffness = 320f))
+                }
+                scope.launch {
+                    scaleAnim.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 340f))
+                }
+                scope.launch {
+                    glowAlpha.animateTo(0f, androidx.compose.animation.core.tween(240))
+                }
+            }
+        }
     if (LAUNCHABLE_BACKDROP_BLUR) {
         OplusSurfaceFlingerGlassSurface(
-            modifier = base,
+            modifier = interactiveMod,
             shape = CircleShape,
             tintColor = Color(0x00000000),
             contentAlignment = Alignment.Center,
@@ -493,7 +598,7 @@ fun OplusLaunchableButton(
             content = layers,
         )
     } else {
-        Box(modifier = base.clip(CircleShape), contentAlignment = Alignment.Center, content = layers)
+        Box(modifier = interactiveMod.clip(CircleShape), contentAlignment = Alignment.Center, content = layers)
     }
 }
 

@@ -60,11 +60,11 @@ internal class UnlockEntrance(startUnlocked: Boolean) {
     }
 
     companion object {
-        private const val DELAY = 0.46f               // pause while the clock flies
-        private const val RESPONSE = 0.36f            // spring response next to the clock
-        private const val RESPONSE_PER_SCREEN = 0.16f // extra for far items (dock)
-        private const val END = 1.6f
-        private const val EXIT_MS = 240
+        private const val DELAY = 0.38f               // slightly faster pause while the clock flies (~80ms snappier)
+        private const val RESPONSE = 0.31f            // slightly snappier spring response next to the clock
+        private const val RESPONSE_PER_SCREEN = 0.13f // extra for far items (dock)
+        private const val END = 1.35f
+        private const val EXIT_MS = 200
         const val START_SCALE = 3f
     }
 }

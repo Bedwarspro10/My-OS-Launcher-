@@ -476,14 +476,26 @@ fun ColorOSLockScreen() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
+                    val shortcutContext = LocalContext.current
                     OplusLaunchableButton(
-                        onClick = {
+                        onClick = {},
+                        holdOnly = true,
+                        onLongClick = {
                             if (!editor.editing) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                isFlashlightOn = !isFlashlightOn
+                                val next = !isFlashlightOn
+                                runCatching {
+                                    val cm = shortcutContext.getSystemService(android.content.Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+                                    val flashId = cm.cameraIdList.firstOrNull { id ->
+                                        cm.getCameraCharacteristics(id)
+                                            .get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                                    }
+                                    if (flashId != null) {
+                                        cm.setTorchMode(flashId, next)
+                                    }
+                                }
+                                isFlashlightOn = next
                             }
                         },
-                        onLongClick = { if (!editor.editing) activeSheet = ActiveSheet.ASSISTANT },
                         modifier = Modifier.testTag("assistant_button"),
                     ) {
                         OplusLaunchableIcon(
@@ -517,7 +529,20 @@ fun ColorOSLockScreen() {
                     }
 
                     OplusLaunchableButton(
-                        onClick = { if (!editor.editing) activeSheet = ActiveSheet.CAMERA },
+                        onClick = {},
+                        holdOnly = true,
+                        onLongClick = {
+                            if (!editor.editing) {
+                                val launched = runCatching {
+                                    val intent = android.content.Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
+                                        flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                                    }
+                                    shortcutContext.startActivity(intent)
+                                    true
+                                }.getOrDefault(false)
+                                if (!launched) activeSheet = ActiveSheet.CAMERA
+                            }
+                        },
                         modifier = Modifier.testTag("camera_button"),
                     ) {
                         OplusLaunchableIcon(R.drawable.ic_cos_camera, "Camera")

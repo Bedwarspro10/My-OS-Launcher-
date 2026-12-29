@@ -38,39 +38,48 @@ data class RealWidgetGroup(
 )
 
 object RealAppsRepository {
+    @Volatile
     private var cachedApps: List<RealAppEntry>? = null
+
+    @Volatile
+    private var cachedWidgets: List<RealWidgetGroup>? = null
 
     fun loadAllApps(context: Context, forceRefresh: Boolean = false): List<RealAppEntry> {
         if (!forceRefresh) cachedApps?.let { return it }
-        val pm = context.packageManager
+        val appContext = context.applicationContext
+        val pm = appContext.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val resolves = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
-        } else {
-            @Suppress("DEPRECATION")
-            pm.queryIntentActivities(intent, 0)
-        }
-        val sizePx = (56f * context.resources.displayMetrics.density).toInt().coerceAtLeast(96)
+        val resolves = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(intent, 0)
+            }
+        }.getOrDefault(emptyList())
+        val sizePx = (56f * appContext.resources.displayMetrics.density).toInt().coerceIn(72, 192)
         val list = resolves
-            .filter { it.activityInfo.packageName != context.packageName }
-            .map { ri ->
-                val ai = ri.activityInfo
-                val label = ri.loadLabel(pm).toString()
-                val rawIcon = runCatching { ri.loadIcon(pm) }.getOrNull()
-                val masked = ColorOSIconShape.maskToSquircle(context, rawIcon, sizePx)
-                val bmp = drawableToBitmap(masked ?: rawIcon, sizePx)
-                val installTime = runCatching {
-                    pm.getPackageInfo(ai.packageName, 0).firstInstallTime
-                }.getOrDefault(0L)
-                val cat = mapCategory(ai.applicationInfo)
-                RealAppEntry(
-                    packageName = ai.packageName,
-                    className = ai.name,
-                    label = label,
-                    category = cat,
-                    installTimeMs = installTime,
-                    iconBitmap = bmp,
-                )
+            .filter { it.activityInfo != null && it.activityInfo.packageName != appContext.packageName }
+            .mapNotNull { ri ->
+                runCatching {
+                    val ai = ri.activityInfo
+                    val label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault(ai.packageName)
+                    val rawIcon = runCatching { ri.loadIcon(pm) }.getOrNull()
+                    val masked = runCatching { ColorOSIconShape.maskToSquircle(appContext, rawIcon, sizePx) }.getOrNull()
+                    val bmp = drawableToBitmap(masked ?: rawIcon, sizePx)
+                    val installTime = runCatching {
+                        pm.getPackageInfo(ai.packageName, 0).firstInstallTime
+                    }.getOrDefault(0L)
+                    val cat = mapCategory(ai.applicationInfo)
+                    RealAppEntry(
+                        packageName = ai.packageName,
+                        className = ai.name,
+                        label = label,
+                        category = cat,
+                        installTimeMs = installTime,
+                        iconBitmap = bmp,
+                    )
+                }.getOrNull()
             }
             .sortedBy { it.label.lowercase() }
         cachedApps = list
@@ -88,25 +97,38 @@ object RealAppsRepository {
         }
     }
 
-    fun loadRealWidgets(context: Context): List<RealWidgetGroup> {
-        val pm = context.packageManager
-        val awm = AppWidgetManager.getInstance(context)
-        val providers = awm.installedProviders ?: return emptyList()
-        val sizePx = (36f * context.resources.displayMetrics.density).toInt().coerceAtLeast(48)
-        return providers
-            .groupBy { it.provider.packageName }
-            .map { (pkg, widgets) ->
-                val appInfo = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
-                val appLabel = appInfo?.let { pm.getApplicationLabel(it).toString() } ?: pkg
-                val rawIcon = appInfo?.let { runCatching { pm.getApplicationIcon(it) }.getOrNull() }
-                RealWidgetGroup(
-                    packageName = pkg,
-                    appLabel = appLabel,
-                    appIcon = drawableToBitmap(rawIcon, sizePx),
-                    widgets = widgets.sortedBy { it.loadLabel(pm).lowercase() },
-                )
-            }
-            .sortedBy { it.appLabel.lowercase() }
+    fun loadRealWidgets(context: Context, forceRefresh: Boolean = false): List<RealWidgetGroup> {
+        if (!forceRefresh) cachedWidgets?.let { return it }
+        val appContext = context.applicationContext
+        val pm = appContext.packageManager
+        val providers = runCatching {
+            AppWidgetManager.getInstance(appContext)?.installedProviders
+        }.getOrNull() ?: return emptyList()
+        val sizePx = (36f * appContext.resources.displayMetrics.density).toInt().coerceIn(48, 128)
+        val groups = runCatching {
+            providers
+                .filter { it != null && it.provider != null }
+                .groupBy { it.provider.packageName }
+                .mapNotNull { (pkg, widgets) ->
+                    runCatching {
+                        val appInfo = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
+                        val appLabel = appInfo?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() } ?: pkg
+                        val rawIcon = appInfo?.let { runCatching { pm.getApplicationIcon(it) }.getOrNull() }
+                        val safeWidgets = widgets.sortedBy { info ->
+                            runCatching { info.loadLabel(pm).orEmpty() }.getOrDefault("").lowercase()
+                        }
+                        RealWidgetGroup(
+                            packageName = pkg,
+                            appLabel = appLabel,
+                            appIcon = drawableToBitmap(rawIcon, sizePx),
+                            widgets = safeWidgets,
+                        )
+                    }.getOrNull()
+                }
+                .sortedBy { it.appLabel.lowercase() }
+        }.getOrDefault(emptyList())
+        cachedWidgets = groups
+        return groups
     }
 
     private fun mapCategory(info: ApplicationInfo): String {

@@ -844,8 +844,20 @@ private fun WorkspaceItem(
             }
         }
         if (cell.folder) {
-            LauncherGlass(touch, RoundedCornerShape(if (single) 14.dp else 20.dp), OplusHome.FolderTint, stroked = true) {
-                FolderTiles(cell.apps, w, h, cell.spanX, cell.spanY)
+            val folderShape = RoundedCornerShape(if (single) 16.dp else 24.dp)
+            Box(touch.clip(folderShape)) {
+                val blurBmp = LocalBlurredWallpaper.current
+                if (blurBmp != null) {
+                    Image(
+                        bitmap = blurBmp.bitmap.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().blur(20.dp),
+                    )
+                }
+                LauncherGlass(Modifier.fillMaxSize(), folderShape, OplusHome.FolderTint.copy(alpha = 0.28f), stroked = true) {
+                    FolderTiles(cell.apps, w, h, cell.spanX, cell.spanY)
+                }
             }
         } else {
             Box(touch) { IconTile(cell.apps.first(), w, h) }
@@ -920,9 +932,21 @@ internal fun OplusWorkspacePage(
             // Layout shown while a corner is being dragged; committed on release.
             var preview by remember { mutableStateOf<List<Cell>?>(null) }
             var resizing by remember { mutableStateOf<String?>(null) }
-            (preview ?: cells).filterNot { it.label in removed }.forEach { cell ->
+            // Multi-select drag cluster state (active anchor item + finger offset)
+            var multiDragAnchor by remember { mutableStateOf<String?>(null) }
+            var multiDragPos by remember { mutableStateOf(Offset.Zero) }
+            val activeList = (preview ?: cells).filterNot { it.label in removed }
+            activeList.forEach { cell ->
                 key(cell.label) {
                     var drag by remember { mutableStateOf(Offset.Zero) }
+                    val isDraggingThis = drag != Offset.Zero
+                    val isClusterFollower = multiDragAnchor != null &&
+                        multiDragAnchor != cell.label &&
+                        cell.label in selected &&
+                        selected.size > 1
+                    val followerIdx = if (isClusterFollower) {
+                        selected.filter { it != multiDragAnchor }.indexOf(cell.label).coerceAtLeast(0)
+                    } else 0
                     val animX by animateDpAsState(
                         targetValue = OplusHome.CellPadHor + metrics.cellW * cell.x,
                         animationSpec = OemTracedAnimations.folderItemMoveSpring(),
@@ -937,26 +961,56 @@ internal fun OplusWorkspacePage(
                         Modifier
                             .offset(x = animX, y = animY)
                             .size(metrics.cellW * cell.spanX, metrics.cellH * cell.spanY)
-                            .zIndex(if (drag != Offset.Zero || resizing == cell.label) 2f else 0f)
+                            .zIndex(if (isDraggingThis || resizing == cell.label) 3f else if (isClusterFollower) 2f else 0f)
                             .unlockFlyIn()
                             .graphicsLayer {
-                                translationX = drag.x
-                                translationY = drag.y
-                                val k = if (drag != Offset.Zero) 1.08f else 1f
-                                scaleX = k; scaleY = k
+                                if (isClusterFollower) {
+                                    // Curved orbiting trail behind the dragged anchor item
+                                    val angle = Math.toRadians(135.0 + followerIdx * 28.0)
+                                    val radius = (22f + followerIdx * 8f) * density
+                                    translationX = multiDragPos.x + (kotlin.math.cos(angle) * radius).toFloat()
+                                    translationY = multiDragPos.y + (kotlin.math.sin(angle) * radius).toFloat()
+                                    scaleX = 0.86f
+                                    scaleY = 0.86f
+                                    alpha = 0.92f
+                                } else {
+                                    translationX = drag.x
+                                    translationY = drag.y
+                                    val k = if (isDraggingThis) 1.08f else 1f
+                                    scaleX = k; scaleY = k
+                                    alpha = 1f
+                                }
                             }
-                            .pointerInput(editing, cell) {
+                            .pointerInput(editing, cell, selected) {
                                 if (editing) detectDragGestures(
-                                    onDragCancel = { drag = Offset.Zero },
+                                    onDragStart = {
+                                        if (cell.label in selected && selected.size > 1) {
+                                            multiDragAnchor = cell.label
+                                            multiDragPos = Offset.Zero
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        drag = Offset.Zero
+                                        multiDragAnchor = null
+                                        multiDragPos = Offset.Zero
+                                    },
                                     onDragEnd = {
                                         val x = Math.round(cell.x + drag.x / metrics.cellW.toPx())
                                             .coerceIn(0, OplusHome.COLUMNS - cell.spanX)
                                         val y = Math.round(cell.y + drag.y / metrics.cellH.toPx())
                                             .coerceIn(minRow, OplusHome.ROWS - cell.spanY)
                                         drag = Offset.Zero
+                                        multiDragAnchor = null
+                                        multiDragPos = Offset.Zero
                                         dropCell(cells, cell, x, y, minRow)
                                     },
-                                ) { change, amount -> change.consume(); drag += amount }
+                                ) { change, amount ->
+                                    change.consume()
+                                    drag += amount
+                                    if (multiDragAnchor == cell.label) {
+                                        multiDragPos = drag
+                                    }
+                                }
                             },
                     ) {
                         WorkspaceItem(

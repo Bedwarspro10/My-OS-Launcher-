@@ -727,7 +727,9 @@ private fun AppDrawer(
     )
 
     val realApps by produceState<List<RealAppEntry>>(initialValue = emptyList()) {
-        value = RealAppsRepository.loadAllApps(context)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            RealAppsRepository.loadAllApps(context)
+        }
     }
 
     // Dominant icon color bucket matching SubBtnColor.java (cached per app key)
@@ -1082,17 +1084,53 @@ private fun AppDrawer(
             ) {
                 colorSwatches.forEachIndexed { idx, (_, swatchColor) ->
                     val selected = selectedColorIdx == idx
-                    Box(
-                        Modifier.size(30.dp * u).clickable {
-                            selectedColorIdx = if (selected) -1 else idx
+                    val swatchScale by animateFloatAsState(
+                        targetValue = when {
+                            !colorFilterOpen -> 0.25f
+                            selected -> 1.24f
+                            else -> 1f
                         },
+                        animationSpec = spring(
+                            dampingRatio = OemTracedAnimations.dampingForBounce(0.0f),
+                            stiffness = OemTracedAnimations.stiffnessForResponse(0.3f),
+                        ),
+                        label = "swatchScale_$idx",
+                    )
+                    val swatchAlpha by animateFloatAsState(
+                        targetValue = if (colorFilterOpen) 1f else 0f,
+                        animationSpec = tween(
+                            durationMillis = if (colorFilterOpen) 220 else 140,
+                            delayMillis = if (colorFilterOpen) (6 - idx) * 24 else idx * 16,
+                            easing = OemTracedAnimations.CouiMoveEase,
+                        ),
+                        label = "swatchAlpha_$idx",
+                    )
+                    val swatchShift by animateFloatAsState(
+                        targetValue = if (colorFilterOpen) 0f else (7 - idx) * 18f,
+                        animationSpec = spring(
+                            dampingRatio = 0.86f,
+                            stiffness = OemTracedAnimations.stiffnessForResponse(0.32f),
+                        ),
+                        label = "swatchShift_$idx",
+                    )
+                    Box(
+                        Modifier.size(30.dp * u)
+                            .graphicsLayer {
+                                translationX = swatchShift * u * density
+                                scaleX = swatchScale
+                                scaleY = swatchScale
+                                alpha = swatchAlpha.coerceIn(0f, 1f)
+                            }
+                            .clickable {
+                                selectedColorIdx = if (selected) -1 else idx
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (selected) {
                             // Halo drop-shadow circle (`subButtonRadius * 1.5f` from ColorFilterHelper.java)
                             Box(
                                 Modifier.size(28.dp * u).clip(CircleShape).background(
-                                    if (idx == 6) Color(0x66C567DA) else swatchColor.copy(alpha = 0.48f)
+                                    if (idx == 6) Color(0x66C567DA) else swatchColor.copy(alpha = 0.52f)
                                 )
                             )
                         }
@@ -1100,14 +1138,14 @@ private fun AppDrawer(
                             Image(
                                 painter = painterResource(R.drawable.ic_sub_btn_colorful),
                                 contentDescription = "All colors",
-                                modifier = Modifier.size((if (selected) 22f else 18f).dp * u).clip(CircleShape),
+                                modifier = Modifier.size(20.dp * u).clip(CircleShape),
                             )
                         } else {
                             Box(
-                                Modifier.size((if (selected) 22f else 18f).dp * u)
+                                Modifier.size(20.dp * u)
                                     .clip(CircleShape)
                                     .background(swatchColor)
-                                    .border(if (selected) 1.5.dp else 0.75.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                                    .border(if (selected) 1.5.dp else 0.75.dp, Color.White.copy(alpha = 0.75f), CircleShape)
                             )
                         }
                     }
@@ -1144,20 +1182,63 @@ private fun AppDrawer(
             }
         }
 
-        // Circular translucent rainbow RGB color filter button (NO rectangle blur!)
+        // Circular translucent rainbow RGB color filter button morphing into Clear X (`ColorFilterAnimManager.java`)
+        val cfIconScale by animateFloatAsState(
+            targetValue = if (colorFilterOpen) 0.8f else 1.0f,
+            animationSpec = spring(dampingRatio = 1f, stiffness = OemTracedAnimations.stiffnessForResponse(0.3f)),
+            label = "cfIconScale",
+        )
+        val cfIconAlpha by animateFloatAsState(
+            targetValue = if (colorFilterOpen) 0f else 1f,
+            animationSpec = tween(180, easing = OemTracedAnimations.CouiMoveEase),
+            label = "cfIconAlpha",
+        )
+        val clearIconScale by animateFloatAsState(
+            targetValue = if (colorFilterOpen) 1.0f else 0.7f,
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = OemTracedAnimations.stiffnessForResponse(0.3f)),
+            label = "clearIconScale",
+        )
+        val clearIconAlpha by animateFloatAsState(
+            targetValue = if (colorFilterOpen) 1f else 0f,
+            animationSpec = tween(180, easing = OemTracedAnimations.CouiMoveEase),
+            label = "clearIconAlpha",
+        )
         Box(
             liftWithKeyboard.offset(304.dp * u, 721.dp * v).size(40.dp * u)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = if (colorFilterOpen || selectedColorIdx >= 0) 0.34f else 0.22f))
                 .border(0.75.dp, Color.White.copy(alpha = 0.30f), CircleShape)
                 .oemOutwardPressFeedback()
-                .clickable { colorFilterOpen = !colorFilterOpen },
+                .clickable {
+                    if (colorFilterOpen) {
+                        colorFilterOpen = false
+                        selectedColorIdx = -1
+                    } else {
+                        colorFilterOpen = true
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             Image(
                 painter = painterResource(R.drawable.ic_main_btn_color_filter),
                 contentDescription = "Color filter",
-                modifier = Modifier.size(26.dp * u),
+                modifier = Modifier.size(26.dp * u).graphicsLayer {
+                    scaleX = cfIconScale
+                    scaleY = cfIconScale
+                    alpha = cfIconAlpha.coerceIn(0f, 1f)
+                    rotationZ = (1f - cfIconAlpha) * 45f
+                },
+            )
+            Label(
+                "×",
+                22f * u,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = clearIconScale
+                    scaleY = clearIconScale
+                    alpha = clearIconAlpha.coerceIn(0f, 1f)
+                },
+                color = Color.White,
+                weight = 600,
             )
         }
 
@@ -1381,24 +1462,32 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
     LaunchedEffect(Unit) { visible = true }
     val slideY by animateFloatAsState(
         targetValue = if (visible) 0f else 1f,
-        animationSpec = tween(
-            durationMillis = OemTracedAnimations.WIDGET_SHEET_OPEN_MS,
-            easing = OemTracedAnimations.CouiMoveEase,
+        animationSpec = spring(
+            dampingRatio = 0.86f,
+            stiffness = OemTracedAnimations.stiffnessForResponse(0.32f),
         ),
         label = "widgetsSlide",
     )
-    val realGroups by produceState<List<RealWidgetGroup>>(initialValue = emptyList()) {
-        value = RealAppsRepository.loadRealWidgets(context)
+    val realGroups by produceState<List<RealWidgetGroup>>(initialValue = emptyList(), context) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { RealAppsRepository.loadRealWidgets(context) }.getOrDefault(emptyList())
+        }
     }
+    val blurBg = LocalBlurredWallpaper.current
 
     Column(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { translationY = slideY * size.height * 0.25f; alpha = 1f - slideY * 0.5f }
+            .graphicsLayer {
+                translationY = slideY * size.height * 0.28f
+                alpha = (1f - slideY * 0.6f).coerceIn(0f, 1f)
+            }
             .padding(top = 93.dp * v)
             .clip(RoundedCornerShape(topStart = 30.dp * u, topEnd = 30.dp * u))
-            .paint(painterResource(R.drawable.home_wallpaper_blur), sizeToIntrinsics = false, contentScale = ContentScale.Crop)
-            .background(SheetBg.copy(alpha = 0.86f))
+            .then(
+                if (blurBg != null) Modifier.background(SheetBg.copy(alpha = 0.88f))
+                else Modifier.background(SheetBg.copy(alpha = 0.96f))
+            )
             .blockTouches()
             .padding(horizontal = 14.dp * u)
     ) {

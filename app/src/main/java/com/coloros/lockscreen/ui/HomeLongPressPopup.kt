@@ -64,6 +64,11 @@ fun HomeLongPressPopupLayer(
         PopupMenuRow("Edit", "Edit"),
         PopupMenuRow("App Lock", "App Lock"),
         PopupMenuRow("Uninstall", "Uninstall", true),
+    ) else if (appIconRes == 0) listOf(
+        PopupMenuRow("Open folder", "Edit"),
+        PopupMenuRow("Dissolve folder", "Edit"),
+        PopupMenuRow("Remove", "Remove", true),
+        PopupMenuRow("Edit home screen", "Edit"),
     ) else listOf(
         PopupMenuRow("Remove", "Remove"),
         PopupMenuRow("Uninstall", "Uninstall", true),
@@ -86,7 +91,8 @@ fun HomeLongPressPopupLayer(
         val above = top > height + 40.dp
         val alignLeft = left + width <= maxWidth - 12.dp
         val x = (if (alignLeft) left else left + iconW - width).coerceIn(12.dp, maxWidth - width - 12.dp)
-        val rawY = if (above) top - height - 15.dp else top + iconW + 15.dp
+        val iconH = with(density) { bounds.height.toDp() }
+        val rawY = if (above) top - height - 15.dp else top + iconH + 15.dp
         val y = rawY.coerceIn(12.dp, maxHeight - height - 12.dp)
         val cornerDp = 28.dp * scale
         val cornerPx = with(density) { cornerDp.toPx() }
@@ -105,7 +111,8 @@ fun HomeLongPressPopupLayer(
         val shape = RoundedCornerShape(cornerDp)
 
         // Sharp duplicate of the pressed icon, matching the launcher's lifted icon treatment.
-        Image(
+        // Home items are redrawn by LongPressResizeLayer at their real size.
+        if (appIconRes != 0 && (inDrawer || LongPressResize.label == null)) Image(
             painter = painterResource(appIconRes), contentDescription = appLabel,
             modifier = Modifier.offset(left, top).size(iconW)
                 .graphicsLayer {

@@ -73,6 +73,7 @@ import java.util.Locale
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.LocalOverscrollConfiguration
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.paint
@@ -837,18 +838,18 @@ private fun AppDrawer(
                 androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
                     columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(4),
                     state = gridState,
-                    modifier = Modifier.fillMaxWidth().offset(y = 112.dp * v)
+                    modifier = Modifier.fillMaxWidth().offset(y = 88.dp * v)
                         .layout { measurable, constraints ->
-                            val h = ((592f * v).dp.roundToPx() + imeShift(rootHeight)).coerceAtLeast(0)
+                            val h = ((628f * v).dp.roundToPx() + imeShift(rootHeight)).coerceAtLeast(0)
                             val p = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
                             layout(p.width, h) { p.place(0, 0) }
                         }
                         .padding(start = 16.dp * u, end = 30.dp * u)
-                        .clipToBounds()
+                        .fadeEdges(top = 32.dp * v, bottom = 40.dp * v)
                         .oemRubberBand(),
                     verticalArrangement = Arrangement.spacedBy(16.dp * v),
                     horizontalArrangement = Arrangement.spacedBy(8.dp * u),
-                    contentPadding = PaddingValues(top = 8.dp * v, bottom = 24.dp * v),
+                    contentPadding = PaddingValues(top = 32.dp * v, bottom = 40.dp * v),
                 ) {
                     items(filteredApps.size, key = { filteredApps[it].key }) { idx ->
                         val app = filteredApps[idx]
@@ -934,10 +935,11 @@ private fun AppDrawer(
                     }
                 } else {
                     Column(
-                        Modifier.fillMaxWidth().offset(y = 112.dp * v)
-                            .height((592f * v).dp)
+                        Modifier.fillMaxWidth().offset(y = 88.dp * v)
+                            .height((628f * v).dp)
+                            .fadeEdges(top = 32.dp * v, bottom = 40.dp * v)
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp * u, vertical = 8.dp * v)
+                            .padding(horizontal = 16.dp * u, vertical = 32.dp * v)
                             .oemRubberBand(),
                         verticalArrangement = Arrangement.spacedBy(18.dp * v),
                     ) {
@@ -1465,6 +1467,27 @@ private fun EditChrome(
 }
 
 /** Swallows touches so nothing underneath a sheet reacts. */
+/** Fades scrolling content to nothing at the top and bottom, so there is no straight cut line. */
+private fun Modifier.fadeEdges(top: Dp, bottom: Dp) = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val t = top.toPx()
+        val b = bottom.toPx()
+        drawRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color.Transparent, Color.Black), startY = 0f, endY = t,
+            ),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+        drawRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color.Black, Color.Transparent), startY = size.height - b, endY = size.height,
+            ),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }
+
 private fun Modifier.blockTouches() = pointerInput(Unit) { detectTapGestures { } }
 
 @Composable
@@ -1477,7 +1500,16 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
     var widgetQuery by remember { mutableStateOf("") }
     val iconPx = remember(density, u) { with(density) { (38.dp * u).roundToPx().coerceIn(48, 128) } }
 
-    BackHandler(onBack = close)
+    // Ignore anything that tries to close the sheet while it is still opening, and name it on screen.
+    val openedAt = remember { android.os.SystemClock.uptimeMillis() }
+    fun early() = android.os.SystemClock.uptimeMillis() - openedAt < 500
+    fun say(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+    fun dismiss(source: String) {
+        if (early()) say("Widgets: early close from $source") else close()
+    }
+    DisposableEffect(Unit) { onDispose { if (early()) say("Widgets: sheet removed while opening") } }
+
+    BackHandler { dismiss("back") }
     LaunchedEffect(Unit) { visible = true }
     val slideY by animateFloatAsState(
         targetValue = if (visible) 0f else 1f,
@@ -1513,7 +1545,7 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
             .padding(horizontal = 14.dp * u)
     ) {
         Box(Modifier.fillMaxWidth().padding(vertical = 14.dp * u)) {
-            Pill("Close", u, Modifier.align(Alignment.CenterStart), Color.White, Ink, close)
+            Pill("Close", u, Modifier.align(Alignment.CenterStart), Color.White, Ink) { dismiss("Close button") }
             Label("Widgets", 15f * u, Modifier.align(Alignment.Center), color = Ink, weight = 700)
             Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp * u)) {
                 // Shopping bag with checkmark icon (matching ColorOS Widgets header)
@@ -1592,7 +1624,7 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
                         Modifier.fillMaxWidth().height(64.dp * u)
                             .clip(RoundedCornerShape(16.dp * u))
                             .background(Color.White)
-                            .clickable { FluxState.removed = false; close() }
+                            .clickable { FluxState.removed = false; dismiss("Flux Clock") }
                             .padding(horizontal = 12.dp * u),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1615,7 +1647,7 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
                         Modifier.fillMaxWidth().height(64.dp * u)
                             .clip(RoundedCornerShape(16.dp * u))
                             .background(Color.White)
-                            .clickable { close() }
+                            .clickable { dismiss("app row") }
                             .padding(horizontal = 12.dp * u),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1652,7 +1684,7 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
                         Box(
                             Modifier.fillMaxWidth().height(118.dp * u)
                                 .clip(RoundedCornerShape(22.dp * u)).background(Color.White)
-                                .clickable { FluxState.removed = false; close() },
+                                .clickable { FluxState.removed = false; dismiss("Flux Clock") },
                             contentAlignment = Alignment.Center,
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {

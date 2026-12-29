@@ -57,6 +57,13 @@
             android:theme="@style/LauncherTheme"
             android:windowSoftInputMode="adjustPan" />
 
+        <!-- OplusHome Settings Activity (with preserved glass back button) -->
+        <activity
+            android:name="home.oplus.SettingsActivity"
+            android:exported="true"
+            android:label="@string/settings_button_text"
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />
+
         <!-- Launcher Settings Activities -->
         <activity
             android:name="com.android.launcher.settings.LauncherSettingsActivity"

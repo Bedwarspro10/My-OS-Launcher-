@@ -1,0 +1,12 @@
+<resources>
+    <color name="page">#f0f1f2</color>
+    <color name="card">#ffffff</color>
+    <color name="surface_top">#ffffff</color>
+    <color name="label">#e6000000</color>
+    <color name="label2">#8a000000</color>
+    <color name="label3">#42000000</color>
+    <color name="divider">#1f000000</color>
+    <color name="track">#29000000</color>
+    <color name="primary">#0080ff</color>
+    <bool name="light_bars">true</bool>
+</resources>

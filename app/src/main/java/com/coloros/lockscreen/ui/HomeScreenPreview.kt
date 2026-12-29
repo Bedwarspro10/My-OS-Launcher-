@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -388,23 +389,62 @@ internal fun DrawerContent(
     }
 }
 
-/** Drop [from] on a cell: empty moves it, an app makes a folder, a folder takes it in. */
-private fun dropCell(cells: MutableList<Cell>, from: Cell, x: Int, y: Int) {
-    if (x == from.x && y == from.y) return
-    val target = cells.firstOrNull { it.x == x && it.y == y }
-    cells.remove(from)
-    when {
-        target == null -> cells.add(Cell(x, y, from.label, from.apps, from.folder))
-        from.folder -> {
-            cells.remove(target)
-            cells.add(Cell(x, y, from.label, from.apps, true))
-            cells.add(Cell(from.x, from.y, target.label, target.apps, target.folder))
-        }
-        else -> {
-            cells.remove(target)
-            cells.add(Cell(x, y, if (target.folder) target.label else "Folder", target.apps + from.apps, true))
-        }
+private fun Cell.placed(x: Int = this.x, y: Int = this.y, spanX: Int = this.spanX, spanY: Int = this.spanY) =
+    Cell(x, y, label, apps, folder, spanX, spanY)
+
+/**
+ * Keep [active] where it is and move only the items it covers to the nearest free slot.
+ * Always computed from the untouched layout, so neighbours return when it shrinks again.
+ * Returns null when the page has no room.
+ */
+private fun reflow(cells: List<Cell>, active: Cell, minRow: Int): List<Cell>? {
+    val used = HashSet<Pair<Int, Int>>()
+    fun slots(c: Cell, x: Int = c.x, y: Int = c.y) =
+        (0 until c.spanX).flatMap { dx -> (0 until c.spanY).map { dy -> x + dx to y + dy } }
+    used += slots(active)
+    val out = HashMap<String, Cell>()
+    out[active.label] = active
+    val moved = ArrayList<Cell>()
+    cells.filter { it.label != active.label }.forEach { c ->
+        if (slots(c).none { it in used }) { used += slots(c); out[c.label] = c } else moved += c
     }
+    for (c in moved.sortedByDescending { it.spanX * it.spanY }) {
+        val free = (minRow..OplusHome.ROWS - c.spanY)
+            .flatMap { y -> (0..OplusHome.COLUMNS - c.spanX).map { x -> x to y } }
+            .filter { (x, y) -> slots(c, x, y).none { it in used } }
+            .minByOrNull { (x, y) -> (x - c.x) * (x - c.x) + (y - c.y) * (y - c.y) } ?: return null
+        val next = c.placed(free.first, free.second)
+        used += slots(next)
+        out[c.label] = next
+    }
+    return cells.map { out.getValue(it.label) }
+}
+
+/** Drop [from] on a cell: empty moves it, an app makes a folder, a folder takes it in. */
+private fun dropCell(cells: MutableList<Cell>, from: Cell, x: Int, y: Int, minRow: Int) {
+    if (x == from.x && y == from.y) return
+    val before = cells.toList()
+    val target = cells.firstOrNull { it.label != from.label && it.x == x && it.y == y }
+    cells.remove(from)
+    val result = when {
+        target == null -> from.placed(x, y).also { cells.add(it) }
+        from.folder -> from.placed(x, y).also {
+            cells.remove(target)
+            cells.add(it)
+            cells.add(target.placed(from.x, from.y))
+        }
+        else -> Cell(
+            x, y,
+            if (target.folder) target.label
+            else generateSequence(1) { it + 1 }.map { if (it == 1) "Folder" else "Folder $it" }
+                .first { name -> cells.none { it.label == name } },
+            target.apps + from.apps, true,
+            target.spanX, target.spanY,
+        ).also { cells.remove(target); cells.add(it) }
+    }
+    val fixed = reflow(cells.toList(), result, minRow)
+    cells.clear()
+    cells.addAll(fixed ?: before)
 }
 
 // ------------------------------------------------------------ G2 squircle
@@ -633,23 +673,6 @@ internal fun LauncherGlass(
     }
 }
 
-// ------------------------------------------------------------ unlock entrance
-/** 0 = just unlocked, 1 = settled. Read only inside graphicsLayer. */
-internal val LocalHomeEnter = staticCompositionLocalOf<() -> Float> { { 1f } }
-
-/** Apps zoom in from slightly larger. The clock is deliberately left out. */
-@Composable
-private fun Modifier.homeEntrance(): Modifier {
-    val enter = LocalHomeEnter.current
-    return graphicsLayer {
-        val p = enter()
-        val s = 1f + 0.28f * (1f - p)
-        scaleX = s
-        scaleY = s
-        alpha = (p * 1.4f).coerceIn(0f, 1f)
-    }
-}
-
 // ------------------------------------------------------------ icons
 @Composable
 private fun drawableId(name: String): Int {
@@ -673,47 +696,160 @@ private fun IconArt(app: OemApp, modifier: Modifier) {
     }
 }
 
+/** A resized app tile: the icon's own edge colour stretches, the artwork stays square. */
+@Composable
+private fun IconTile(app: OemApp, width: Dp, height: Dp) {
+    val context = LocalContext.current
+    val id = drawableId(app.res)
+    val edge = remember(id) {
+        val drawable = if (id != 0) context.getDrawable(id) else null
+        if (drawable == null) Color(0xFF7D8590) else {
+            val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+            drawable.setBounds(0, 0, 48, 48)
+            drawable.draw(android.graphics.Canvas(bitmap))
+            Color(bitmap.getPixel(24, 3)).also { bitmap.recycle() }
+        }
+    }
+    val side = minOf(width, height)
+    Box(
+        Modifier.fillMaxSize().clip(G2Shape(side * (12f / 56f), OplusHome.ICON_G2))
+            .then(if (kotlin.math.abs((width - height).value) > 1f) Modifier.background(edge) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) { IconArt(app, Modifier.size(side)) }
+}
+
+/** Folder preview. Every icon is keyed, so it flies from its old slot to its new one. */
+@Composable
+private fun FolderTiles(apps: List<OemApp>, width: Dp, height: Dp, spanX: Int, spanY: Int) {
+    val small = spanX == 1 && spanY == 1
+    val cols = when {
+        small -> 3
+        spanY == 1 -> Math.round(spanX * 1.5f)
+        spanX == 1 -> 1
+        else -> spanX
+    }
+    val rows = when {
+        small -> 3
+        spanY == 1 -> 1
+        spanX == 1 -> Math.round(spanY * 1.5f)
+        else -> spanY
+    }
+    val pad = if (small) 6.dp else 8.dp
+    val slotW = (width - pad * 2) / cols
+    val slotH = (height - pad * 2) / rows
+    val big = minOf(slotW, slotH) * (if (small) 0.9f else 0.84f)
+    val slots = cols * rows
+    val direct = if (!small && apps.size > slots) slots - 1 else minOf(apps.size, slots)
+    val rest = if (small) 0 else apps.size - direct
+    val k = if (rest > 4) 3 else 2
+    apps.take(direct + minOf(rest, k * k)).forEachIndexed { i, app ->
+        val slot = minOf(i, direct)
+        var x = pad + slotW * (slot % cols) + (slotW - big) / 2
+        var y = pad + slotH * (slot / cols) + (slotH - big) / 2
+        var size = big
+        if (i >= direct) {
+            size = big / k - 1.dp
+            x += (big / k) * ((i - direct) % k)
+            y += (big / k) * ((i - direct) / k)
+        }
+        key(app.res) {
+            val spec = OemTracedAnimations.folderItemMoveSpring<Dp>()
+            val ax by animateDpAsState(x, spec, label = "x")
+            val ay by animateDpAsState(y, spec, label = "y")
+            val s by animateDpAsState(size, spec, label = "s")
+            IconArt(app, Modifier.offset(ax, ay).size(s.coerceAtLeast(1.dp)))
+        }
+    }
+}
+
+/** One home item at any span. [onResize] gets the span under the finger. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun WorkspaceIcon(
-    cell: Cell, showName: Boolean, onLongClick: (Int, Rect) -> Unit,
-    editing: Boolean, checked: Boolean, onToggle: () -> Unit
+private fun WorkspaceItem(
+    cell: Cell, metrics: OplusMetrics, showName: Boolean, onLongClick: (Int, Rect) -> Unit,
+    editing: Boolean, checked: Boolean, onToggle: () -> Unit,
+    onResize: (Int, Int) -> Unit, onResizeEnd: () -> Unit,
 ) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val iconId = if (cell.folder) 0 else drawableId(cell.apps.first().res)
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(OplusHome.IconPadTop))
-        val icons = LocalIconSettings.current
+    val icons = LocalIconSettings.current
+    val base = OplusHome.IconSize * icons.sizeScale
+    val left = (metrics.cellW - base) / 2
+    val top = OplusHome.IconPadTop
+    val targetW = base + metrics.cellW * (cell.spanX - 1)
+    val targetH = base + metrics.cellH * (cell.spanY - 1)
+    val w by animateDpAsState(targetW, OemTracedAnimations.folderExpandSpring(), label = "w")
+    val h by animateDpAsState(targetH, OemTracedAnimations.folderExpandSpring(), label = "h")
+    val single = cell.spanX == 1 && cell.spanY == 1
+
+    Box(Modifier.fillMaxSize()) {
         val touch = Modifier
-            .size(OplusHome.IconSize * icons.sizeScale)
+            .wrapContentSize(Alignment.TopStart, unbounded = true)
+            .offset(left, top)
+            .size(w, h)
             .oemOutwardPressFeedback()
             .onGloballyPositioned { bounds = it.boundsInRoot() }
-            // Simulator: a tap deliberately opens nothing.
             .combinedClickable(
                 onClick = { if (editing) onToggle() else if (cell.folder) openedFolder = cell },
-                onLongClick = { if (iconId != 0 && !editing) onLongClick(iconId, bounds) })
-        if (cell.folder) {
-            LauncherGlass(touch, IconShape, OplusHome.FolderTint, stroked = true) {
-                val n = OplusHome.FOLDER_PREVIEW
-                val mini = (OplusHome.IconSize * icons.sizeScale - OplusHome.FolderPad * 2 - OplusHome.FolderGap * (n - 1)) / n
-                Column(Modifier.padding(OplusHome.FolderPad), verticalArrangement = Arrangement.spacedBy(OplusHome.FolderGap)) {
-                    cell.apps.take(n * n).chunked(n).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(OplusHome.FolderGap)) {
-                            row.forEach { IconArt(it, Modifier.size(mini)) }
-                        }
+                onLongClick = {
+                    if (!editing) {
+                        LongPressResize.label = cell.label
+                        LongPressResize.rect = bounds
+                        onLongClick(iconId, bounds)
                     }
+                })
+        if (LongPressResize.label == cell.label) {
+            val radius = if (single) 14.dp else 20.dp
+            val resizeTo: (Dp, Dp) -> Unit = { fw, fh ->
+                onResize(
+                    1 + Math.round((fw - base) / metrics.cellW),
+                    1 + Math.round((fh - base) / metrics.cellH),
+                )
+            }
+            SideEffect {
+                LongPressResize.rect = bounds
+                LongPressResize.radius = radius
+                LongPressResize.onDrag = resizeTo
+                LongPressResize.onEnd = onResizeEnd
+                LongPressResize.content = { modifier ->
+                    if (cell.folder) LauncherGlass(modifier, RoundedCornerShape(radius), OplusHome.FolderTint, stroked = true) {
+                        FolderTiles(cell.apps, w, h, cell.spanX, cell.spanY)
+                    } else Box(modifier) { IconTile(cell.apps.first(), w, h) }
                 }
             }
-        } else {
-            IconArt(cell.apps.first(), touch)
         }
-        if (showName) {
-            Spacer(Modifier.height(OplusHome.IconLabelGap))
+        if (cell.folder) {
+            LauncherGlass(touch, RoundedCornerShape(if (single) 14.dp else 20.dp), OplusHome.FolderTint, stroked = true) {
+                FolderTiles(cell.apps, w, h, cell.spanX, cell.spanY)
+            }
+        } else {
+            Box(touch) { IconTile(cell.apps.first(), w, h) }
+        }
+        if (showName && single) {
             Text(
-                cell.label, Modifier.height(OplusHome.LabelHeight), color = Color.White,
-                fontSize = (OplusHome.LABEL_SP * icons.labelScale).sp, lineHeight = 13.sp, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                fontFamily = rememberColorOSFont(500), style = ColorOSTextStyle
+                cell.label,
+                Modifier.offset(y = top + base + OplusHome.IconLabelGap).fillMaxWidth().height(OplusHome.LabelHeight),
+                color = Color.White, fontSize = (OplusHome.LABEL_SP * icons.labelScale).sp, lineHeight = 13.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                fontFamily = rememberColorOSFont(500), style = ColorOSTextStyle,
+            )
+        }
+        if (editing) {
+            Box(
+                Modifier.offset(left + w - 11.dp, top - 7.dp).size(16.dp).clip(CircleShape)
+                    .background(if (checked) Color(0xFF0A7CFF) else Color(0xCCB9BEC0))
+                    .clickable(onClick = onToggle),
+                contentAlignment = Alignment.Center,
+            ) { if (checked) Text("✓", color = Color.White, fontSize = 10.sp) }
+            ResizeFrame(
+                left, top, w, h, if (single) 14.dp else 20.dp,
+                onDrag = { fw, fh ->
+                    onResize(
+                        1 + Math.round((fw - base) / metrics.cellW),
+                        1 + Math.round((fh - base) / metrics.cellH),
+                    )
+                },
+                onEnd = onResizeEnd,
             )
         }
     }
@@ -736,80 +872,6 @@ private fun SearchContent() {
     }
 }
 
-@Composable
-private fun WorkspaceIconFolderBody(cell: Cell, touch: Modifier, showName: Boolean, icons: IconSettings, onResizeToggle: () -> Unit, editing: Boolean) {
-    if (cell.spanX >= 2 && cell.spanY >= 2) {
-        // Exact Big Folder 2x2 UI (`big_folder_bg_radius = 28dp`, `big_folder_content_padding = 6dp`)
-        Box(touch) {
-            LauncherGlass(
-                Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 4.dp),
-                RoundedCornerShape(28.dp),
-                OplusHome.FolderTint,
-                stroked = true,
-            ) {
-                Column(
-                    Modifier.fillMaxSize().padding(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    cell.apps.take(9).chunked(3).forEach { row ->
-                        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            row.forEach { miniApp ->
-                                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                                    IconArt(miniApp, Modifier.size(34.dp * icons.sizeScale))
-                                }
-                            }
-                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
-            }
-            if (editing) {
-                Box(
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xCC0A7CFF))
-                        .clickable { onResizeToggle() }
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
-                ) { Text("Shrink", color = Color.White, fontSize = 10.sp) }
-            }
-        }
-    } else {
-        // Exact 1x1 Folder UI (`folder_bg_radius = 20dp`, `folder_preview_padding = 7dp`, `folder_preview_sub_icon_gap = 3dp`)
-        Box(touch) {
-            LauncherGlass(Modifier.fillMaxSize(), RoundedCornerShape(20.dp), OplusHome.FolderTint, stroked = true) {
-                val n = OplusHome.FOLDER_PREVIEW
-                val mini = (OplusHome.IconSize * icons.sizeScale - OplusHome.FolderPad * 2 - OplusHome.FolderGap * (n - 1)) / n
-                Column(Modifier.padding(OplusHome.FolderPad), verticalArrangement = Arrangement.spacedBy(OplusHome.FolderGap)) {
-                    cell.apps.take(n * n).chunked(n).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(OplusHome.FolderGap)) {
-                            row.forEach { IconArt(it, Modifier.size(mini)) }
-                        }
-                    }
-                }
-            }
-            if (editing) {
-                Box(
-                    Modifier.align(Alignment.BottomCenter)
-                        .offset(y = 8.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xCC0A7CFF))
-                        .clickable { onResizeToggle() }
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                ) { Text("2×2", color = Color.White, fontSize = 9.sp) }
-            }
-        }
-    }
-    if (showName) {
-        Spacer(Modifier.height(OplusHome.IconLabelGap))
-        Text(
-            cell.label, Modifier.height(OplusHome.LabelHeight), color = Color.White,
-            fontSize = (OplusHome.LABEL_SP * icons.labelScale).sp, lineHeight = 13.sp, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            fontFamily = rememberColorOSFont(500), style = ColorOSTextStyle,
-        )
-    }
-}
-
 /** Screen 0 or 1. [widget] draws the clock inside the 4x3 slot of screen 0. */
 @Composable
 internal fun OplusWorkspacePage(
@@ -827,100 +889,70 @@ internal fun OplusWorkspacePage(
         if (page == 0) {
             widget()
         }
-        Box(Modifier.fillMaxSize().homeEntrance()) {
+        Box(Modifier.fillMaxSize()) {
             val cells = if (page == 0) Screen0 else Screen1
-            val icons = LocalIconSettings.current
-            cells.filterNot { it.label in removed }.forEachIndexed { idx, cell ->
-                androidx.compose.runtime.key(cell.label) {
+            val minRow = if (page == 0) 3 else 0
+            // Layout shown while a corner is being dragged; committed on release.
+            var preview by remember { mutableStateOf<List<Cell>?>(null) }
+            var resizing by remember { mutableStateOf<String?>(null) }
+            (preview ?: cells).filterNot { it.label in removed }.forEach { cell ->
+                key(cell.label) {
                     var drag by remember { mutableStateOf(Offset.Zero) }
-                    val animX by androidx.compose.animation.core.animateDpAsState(
+                    val animX by animateDpAsState(
                         targetValue = OplusHome.CellPadHor + metrics.cellW * cell.x,
                         animationSpec = OemTracedAnimations.folderItemMoveSpring(),
                         label = "cellX",
                     )
-                    val animY by androidx.compose.animation.core.animateDpAsState(
+                    val animY by animateDpAsState(
                         targetValue = OplusHome.WorkspaceTop + metrics.cellH * cell.y,
                         animationSpec = OemTracedAnimations.folderItemMoveSpring(),
                         label = "cellY",
                     )
-                    val animW by androidx.compose.animation.core.animateDpAsState(
-                        targetValue = metrics.cellW * cell.spanX,
-                        animationSpec = OemTracedAnimations.folderExpandSpring(),
-                        label = "cellW",
-                    )
-                    val animH by androidx.compose.animation.core.animateDpAsState(
-                        targetValue = metrics.cellH * cell.spanY,
-                        animationSpec = OemTracedAnimations.folderExpandSpring(),
-                        label = "cellH",
-                    )
                     Box(
                         Modifier
                             .offset(x = animX, y = animY)
-                            .size(animW, animH)
-                            .zIndex(if (drag != Offset.Zero) 2f else if (cell.spanX >= 2) 0.5f else 0f)
+                            .size(metrics.cellW * cell.spanX, metrics.cellH * cell.spanY)
+                            .zIndex(if (drag != Offset.Zero || resizing == cell.label) 2f else 0f)
+                            .unlockFlyIn()
                             .graphicsLayer {
                                 translationX = drag.x
                                 translationY = drag.y
                                 val k = if (drag != Offset.Zero) 1.08f else 1f
                                 scaleX = k; scaleY = k
                             }
-                            .pointerInput(editing, cell.spanX, cell.spanY) {
+                            .pointerInput(editing, cell) {
                                 if (editing) detectDragGestures(
                                     onDragCancel = { drag = Offset.Zero },
                                     onDragEnd = {
-                                        val maxCol = (4 - cell.spanX).coerceAtLeast(0)
-                                        val maxRow = (6 - cell.spanY).coerceAtLeast(0)
-                                        val x = Math.round(cell.x + drag.x / (size.width / cell.spanX.coerceAtLeast(1))).coerceIn(0, maxCol)
-                                        val y = Math.round(cell.y + drag.y / (size.height / cell.spanY.coerceAtLeast(1))).coerceIn(if (page == 0) 3 else 0, maxRow)
+                                        val x = Math.round(cell.x + drag.x / metrics.cellW.toPx())
+                                            .coerceIn(0, OplusHome.COLUMNS - cell.spanX)
+                                        val y = Math.round(cell.y + drag.y / metrics.cellH.toPx())
+                                            .coerceIn(minRow, OplusHome.ROWS - cell.spanY)
                                         drag = Offset.Zero
-                                        dropCell(cells, cell, x, y)
+                                        dropCell(cells, cell, x, y, minRow)
                                     },
                                 ) { change, amount -> change.consume(); drag += amount }
                             },
                     ) {
-                        val checked = cell.label in selected
-                        if (cell.folder && cell.spanX >= 2) {
-                            Column(
-                                Modifier.fillMaxSize().clickable { if (editing) onToggle(cell.label) else openedFolder = cell },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                WorkspaceIconFolderBody(
-                                    cell = cell,
-                                    touch = Modifier.fillMaxWidth().weight(1f),
-                                    showName = showNames,
-                                    icons = icons,
-                                    editing = editing,
-                                    onResizeToggle = {
-                                        val i = cells.indexOf(cell)
-                                        if (i >= 0) cells[i] = Cell(cell.x, cell.y, cell.label, cell.apps, true, 1, 1)
-                                    },
+                        WorkspaceItem(
+                            cell, metrics, showNames, onLongClick, editing, cell.label in selected,
+                            onToggle = { onToggle(cell.label) },
+                            onResize = { sx, sy ->
+                                resizing = cell.label
+                                val next = cell.placed(
+                                    spanX = sx.coerceIn(1, OplusHome.COLUMNS - cell.x),
+                                    spanY = sy.coerceIn(1, OplusHome.ROWS - cell.y),
                                 )
-                            }
-                        } else {
-                            WorkspaceIcon(cell, showNames, onLongClick, editing, checked) { onToggle(cell.label) }
-                            if (editing && cell.folder) {
-                                Box(
-                                    Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xCC0A7CFF))
-                                        .clickable {
-                                            val i = cells.indexOf(cell)
-                                            if (i >= 0) {
-                                                val targetX = cell.x.coerceAtMost(2)
-                                                val targetY = cell.y.coerceAtMost(4)
-                                                cells[i] = Cell(targetX, targetY, cell.label, cell.apps, true, 2, 2)
-                                            }
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                                ) { Text("2×2", color = Color.White, fontSize = 9.sp) }
-                            }
-                        }
-                        if (editing) Box(
-                            Modifier.align(Alignment.TopEnd).padding(end = 10.dp).size(18.dp).clip(CircleShape)
-                                .background(if (checked) Color(0xFF0A7CFF) else Color(0xCCB9BEC0)),
-                            contentAlignment = Alignment.Center,
-                        ) { if (checked) Text("✓", color = Color.White, fontSize = 11.sp) }
+                                if (next.spanX != cell.spanX || next.spanY != cell.spanY) {
+                                    reflow(cells.filterNot { it.label in removed }, next, minRow)?.let { preview = it }
+                                }
+                            },
+                            onResizeEnd = {
+                                preview?.let { cells.clear(); cells.addAll(it) }
+                                preview = null
+                                resizing = null
+                            },
+                        )
                     }
                 }
             }
@@ -938,9 +970,10 @@ internal fun OplusBottomArea(
     showDock: Boolean,
     onLongClick: (Int, Rect) -> Unit
 ) {
-    Box(Modifier.fillMaxSize().homeEntrance()) {
+    Box(Modifier.fillMaxSize()) {
         Row(
             Modifier.align(Alignment.TopCenter).offset(y = metrics.dotsTop).height(OplusHome.IndicatorBox)
+                .unlockFlyIn()
                 .then(
                     if (showDock) Modifier
                     else Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 14.dp)
@@ -957,6 +990,7 @@ internal fun OplusBottomArea(
         LauncherGlass(
             Modifier.align(Alignment.TopCenter)
                 .offset(y = metrics.searchTop + 4.dp).size(96.dp, 32.dp)
+                .unlockFlyIn()
                 .oemOutwardPressFeedback(),
             CircleShape
         ) { SearchContent() }
@@ -975,6 +1009,7 @@ internal fun OplusBottomArea(
                     IconArt(
                         app,
                         Modifier.size(OplusHome.IconSize * LocalIconSettings.current.sizeScale)
+                            .unlockFlyIn()
                             .oemOutwardPressFeedback()
                             .onGloballyPositioned { bounds = it.boundsInRoot() }
                             .combinedClickable(onClick = {}, onLongClick = { if (id != 0) onLongClick(id, bounds) })

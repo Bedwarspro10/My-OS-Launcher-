@@ -109,7 +109,7 @@ private object HomePrefs {
 }
 
 private enum class Panel { NONE, WIDGETS, LAYOUT, SETTINGS }
-private data class Popup(val app: SimApp, val bounds: Rect, val inDrawer: Boolean, val backdrop: Bitmap?)
+private data class Popup(val app: SimApp?, val bounds: Rect, val inDrawer: Boolean, val backdrop: Bitmap?)
 
 private val Ink = Color(0xFF111111)
 private val Red = Color(0xFFE5484D)
@@ -184,7 +184,9 @@ fun HomeScreen(
             val backdrop = rememberLauncherBackdrop(homeBlur)
             val metrics = OplusMetrics(maxWidth, maxHeight)
             val openPopup: (Int, Rect) -> Unit = { icon, r ->
-                AllApps.firstOrNull { it.icon == icon }?.let { popup = Popup(it, r, false, capturePopupBackdrop(hostView)) }
+                val app = AllApps.firstOrNull { it.icon == icon }
+                // icon 0 = folder
+                if (app != null || icon == 0) popup = Popup(app, r, false, capturePopupBackdrop(hostView))
             }
 
             CompositionLocalProvider(LocalBlurredWallpaper provides backdrop, LocalIconSettings provides icons) {
@@ -317,7 +319,7 @@ fun HomeScreen(
                         ) {
                             OplusWorkspacePage(
                                 page, metrics, !HomePrefs.hideNames, openPopup,
-                                widget = { if (!edit) FluxClockWidget(clockSettings, onClockSettings, clockModifier, clockContent) },
+                                widget = { FluxClockWidget(clockSettings, onClockSettings, clockModifier, clockContent, edit) },
                                 editing = edit, selected = selected, removed = HomePrefs.removed,
                                 onToggle = { selected = if (it in selected) selected - it else selected + it }
                             )
@@ -358,6 +360,7 @@ fun HomeScreen(
 
             // ---------------- Long-press menu ----------------
             popup?.let { PopupLayer(it, u) { popup = null } }
+            LongPressResizeLayer(popupOpen = popup != null) { popup = null }
 
             // ---------------- Panels ----------------
             val panelContext = LocalContext.current
@@ -944,8 +947,8 @@ private fun AppDrawer(
 @Composable
 private fun PopupLayer(popup: Popup, u: Float, dismiss: () -> Unit) {
     HomeLongPressPopupLayer(
-        appLabel = popup.app.label,
-        appIconRes = popup.app.icon,
+        appLabel = popup.app?.label ?: "Folder",
+        appIconRes = popup.app?.icon ?: 0,
         bounds = popup.bounds,
         inDrawer = popup.inDrawer,
         backdropSnapshot = popup.backdrop,

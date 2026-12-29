@@ -1,5 +1,7 @@
 package com.coloros.lockscreen.ui
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.asImageBitmap
 import android.graphics.Bitmap
@@ -766,15 +768,26 @@ private fun AppDrawer(
 
     Box(modifier.fillMaxSize().onSizeChanged { rootHeight = it.height }) {
         // Animated All / Categories pill: 130 x 31dp at (115, 50)
-        Box(
-            Modifier.offset(115.dp * u, 50.dp * v).size(130.dp * u, 31.dp * u)
-                .clip(CircleShape).background(glass).padding(1.5.dp * u)
+        FolderGlass(
+            Modifier.offset(115.dp * u, 50.dp * v).size(130.dp * u, 31.dp * u),
+            CircleShape,
         ) {
+          Box(Modifier.fillMaxSize().padding(1.5.dp * u)) {
             val trackW = 127f * u
             val leftW = trackW / 3f
             val rightW = trackW * 2f / 3f
-            val indicatorX = leftW * pillProgress
-            val indicatorW = leftW + (rightW - leftW) * pillProgress
+            // The edge facing the travel direction runs ahead; the other one catches up.
+            val pill = updateTransition(categories, label = "pillEdges")
+            val pillStart by pill.animateFloat(
+                transitionSpec = { spring(dampingRatio = 0.9f, stiffness = if (targetState) 220f else 700f) },
+                label = "pillStart",
+            ) { if (it) leftW else 0f }
+            val pillEnd by pill.animateFloat(
+                transitionSpec = { spring(dampingRatio = 0.9f, stiffness = if (targetState) 700f else 220f) },
+                label = "pillEnd",
+            ) { if (it) trackW else leftW }
+            val indicatorX = pillStart
+            val indicatorW = (pillEnd - pillStart).coerceAtLeast(0f)
             Box(
                 Modifier.fillMaxHeight()
                     .offset(x = indicatorX.dp)
@@ -802,6 +815,7 @@ private fun AppDrawer(
                 }
             }
         }
+          }
 
         // Exact ColorOS 3-dot menu trigger (all_apps_menu)
         Box(
@@ -937,11 +951,9 @@ private fun AppDrawer(
                                         Box(
                                             Modifier.fillMaxWidth().aspectRatio(1f)
                                                 .clip(RoundedCornerShape(28.dp * u))
-                                                .background(Color.White.copy(alpha = 0.22f))
-                                                .border(0.75.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(28.dp * u))
-                                                .padding(14.dp * u)
                                         ) {
-                                            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp * u)) {
+                                            FolderGlass(Modifier.matchParentSize(), RoundedCornerShape(28.dp * u))
+                                            Column(Modifier.fillMaxSize().padding(14.dp * u), verticalArrangement = Arrangement.spacedBy(10.dp * u)) {
                                                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp * u)) {
                                                     list.getOrNull(0)?.iconBitmap?.let {
                                                         Image(it.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp * u)))
@@ -1161,12 +1173,7 @@ private fun AppDrawer(
                 .oemOutwardPressFeedback(),
             contentAlignment = Alignment.CenterStart,
         ) {
-            com.android.launcher3.glass.OemGlassSurface(
-                profile = com.android.launcher3.glass.OemLauncherGlassSurfaceView.Profile.APP_SEARCH,
-                cornerRadius = 26.dp * u,
-                blurProgress = 1f,
-                modifier = Modifier.fillMaxSize(),
-            )
+            FolderGlass(Modifier.fillMaxSize(), RoundedCornerShape(26.dp * u))
             Row(Modifier.fillMaxSize().padding(horizontal = 14.dp * u), verticalAlignment = Alignment.CenterVertically) {
                 Image(
                     painter = painterResource(R.drawable.oem_search_icon),
@@ -1223,12 +1230,7 @@ private fun AppDrawer(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            com.android.launcher3.glass.OemGlassSurface(
-                profile = com.android.launcher3.glass.OemLauncherGlassSurfaceView.Profile.COLOR_FILTER_MAIN,
-                cornerRadius = 20.dp * u,
-                blurProgress = 1f,
-                modifier = Modifier.fillMaxSize(),
-            )
+            FolderGlass(Modifier.fillMaxSize(), CircleShape)
             Image(
                 painter = painterResource(R.drawable.ic_main_btn_color_filter),
                 contentDescription = "Color filter",

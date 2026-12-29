@@ -689,14 +689,15 @@ internal fun FolderGlass(
             drawRect(Color.White.copy(alpha = 0.10f))
         }
         content()
+        // Hairline light on the top and bottom edges only, none on the sides.
         Box(
             Modifier.matchParentSize().border(
-                1.dp,
+                0.7.dp,
                 androidx.compose.ui.graphics.Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = 0.55f),
-                    0.25f to Color.White.copy(alpha = 0.12f),
-                    0.75f to Color.White.copy(alpha = 0.08f),
-                    1f to Color.White.copy(alpha = 0.40f),
+                    0f to Color.White.copy(alpha = 0.50f),
+                    0.18f to Color.Transparent,
+                    0.82f to Color.Transparent,
+                    1f to Color.White.copy(alpha = 0.32f),
                 ),
                 shape,
             )

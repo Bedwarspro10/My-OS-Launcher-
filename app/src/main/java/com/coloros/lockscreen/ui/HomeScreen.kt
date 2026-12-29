@@ -330,10 +330,19 @@ fun HomeScreen(
                 }
 
                 // ---------------- Edit mode ----------------
-                if (edit) EditChrome(u, v, onDone = { edit = false }, onPanel = { panel = it },
-                    count = selected.size, onCancel = { selected = emptySet() },
+                if (edit) EditChrome(
+                    u = u, v = v,
+                    onDone = { edit = false },
+                    onPanel = { panel = it },
+                    count = selected.size,
+                    pageCount = pager.pageCount,
+                    currentPage = pager.currentPage,
+                    selectedKeys = selected,
+                    removedKeys = HomePrefs.removed,
+                    onCancel = { selected = emptySet() },
                     onRemove = { HomePrefs.removed += selected; selected = emptySet() },
-                    onWallpaperStyle = { HomePrefs.resumeEdit = true; onWallpaperStyle() })
+                    onWallpaperStyle = { HomePrefs.resumeEdit = true; onWallpaperStyle() },
+                )
 
                 // ---------------- App drawer ----------------
                 if (drawerShown) {
@@ -364,6 +373,21 @@ fun HomeScreen(
 
             // ---------------- Panels ----------------
             val panelContext = LocalContext.current
+            // Keep HomePrefs.scrollEffect synced live with home.oplus.SettingsActivity ("effect" int pref)
+            DisposableEffect(panelContext) {
+                val prefs = panelContext.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+                val map = listOf("Default", "Cylinder", "Cube", "Rotation", "Stack", "Slant")
+                fun sync() {
+                    val idx = prefs.getInt("effect", 0).coerceIn(0, map.lastIndex)
+                    HomePrefs.scrollEffect = map[idx]
+                }
+                sync()
+                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                    if (key == "effect") sync()
+                }
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
             when (panel) {
                 Panel.WIDGETS -> WidgetsPanel(u, v) { panel = Panel.NONE }
                 Panel.LAYOUT -> LayoutPanel(u, v) { panel = Panel.NONE }
@@ -371,9 +395,10 @@ fun HomeScreen(
                     LaunchedEffect(panel) {
                         val intent = android.content.Intent(panelContext, home.oplus.SettingsActivity::class.java)
                         panelContext.startActivity(intent)
+                        @Suppress("DEPRECATION")
                         (panelContext as? android.app.Activity)?.overridePendingTransition(
-                            android.R.anim.slide_in_left,
-                            android.R.anim.fade_out
+                            R.anim.oplus_open_slide_enter,
+                            R.anim.oplus_open_slide_exit_flexible,
                         )
                         panel = Panel.NONE
                     }
@@ -608,6 +633,43 @@ private fun SuggestionsWidget(u: Float, v: Float, onLongClick: (SimApp, Rect) ->
     )
 }
 
+/**
+ * Classifies an app icon bitmap into the exact ColorOS `SubBtnColor.java` bucket:
+ * 0=RED, 1=ORANGE/YELLOW, 2=GREEN, 3=BLUE, 4=GRAY, 5=WHITE
+ */
+private fun classifyIconColor(bitmap: Bitmap?): Int {
+    if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0) return 4
+    val stepX = (bitmap.width / 8).coerceAtLeast(1)
+    val stepY = (bitmap.height / 8).coerceAtLeast(1)
+    var rSum = 0L; var gSum = 0L; var bSum = 0L; var count = 0
+    for (y in stepY / 2 until bitmap.height step stepY) {
+        for (x in stepX / 2 until bitmap.width step stepX) {
+            val px = bitmap.getPixel(x, y)
+            val a = (px ushr 24) and 0xFF
+            if (a < 180) continue
+            rSum += (px ushr 16) and 0xFF
+            gSum += (px ushr 8) and 0xFF
+            bSum += px and 0xFF
+            count++
+        }
+    }
+    if (count == 0) return 4
+    val r = (rSum / count).toInt()
+    val g = (gSum / count).toInt()
+    val b = (bSum / count).toInt()
+    val hsv = FloatArray(3)
+    android.graphics.Color.RGBToHSV(r, g, b, hsv)
+    val h = hsv[0]; val s = hsv[1]; val v = hsv[2]
+    return when {
+        s < 0.16f && v > 0.78f -> 5 // WHITE
+        s < 0.22f -> 4 // GRAY
+        h < 22f || h >= 330f -> 0 // RED
+        h < 68f -> 1 // ORANGE/YELLOW
+        h < 168f -> 2 // GREEN
+        else -> 3 // BLUE
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppDrawer(
@@ -623,6 +685,23 @@ private fun AppDrawer(
     var sortMenuOpen by remember { mutableStateOf(false) }
     var sortMode by remember { mutableIntStateOf(0) } // 0=By name, 1=By usage, 2=By install time
     val sortLabels = listOf("By name", "By usage", "By install time")
+    var colorFilterOpen by remember { mutableStateOf(false) }
+    var selectedColorIdx by remember { mutableIntStateOf(-1) } // -1 = none
+    var activeLetter by remember { mutableStateOf<Char?>(null) }
+    var openCategory by remember { mutableStateOf<String?>(null) }
+
+    // Exact SubBtnColor.java values from decompiled zip
+    val colorSwatches = remember {
+        listOf(
+            "Red" to Color(0xFFF54900),
+            "Orange" to Color(0xFFFF7300),
+            "Green" to Color(0xFFBAF758),
+            "Blue" to Color(0xFF3EDCFF),
+            "Gray" to Color(0xFFB0B0B2),
+            "White" to Color(0xFFFFFFFF),
+            "Colorful" to Color.Transparent,
+        )
+    }
 
     // Exact COUISegmentButtonLayout.java 300ms + dh1 (0.3, 0, 0.1, 1) pill transition
     val pillProgress by animateFloatAsState(
@@ -641,19 +720,36 @@ private fun AppDrawer(
         animationSpec = tween(durationMillis = if (menuOpen) OemTracedAnimations.MENU_OPEN_MS else OemTracedAnimations.MENU_CLOSE_MS, easing = OemTracedAnimations.CouiMoveEase),
         label = "menuAlpha"
     )
+    val colorBarProgress by animateFloatAsState(
+        targetValue = if (colorFilterOpen) 1f else 0f,
+        animationSpec = OemTracedAnimations.menuSpringSpec(),
+        label = "colorBar"
+    )
 
     val realApps by produceState<List<RealAppEntry>>(initialValue = emptyList()) {
         value = RealAppsRepository.loadAllApps(context)
     }
-    val filteredApps = remember(realApps, query, sortMode) {
+
+    // Dominant icon color bucket matching SubBtnColor.java (cached per app key)
+    val appColorBuckets = remember(realApps) {
+        realApps.associate { entry ->
+            entry.key to classifyIconColor(entry.iconBitmap)
+        }
+    }
+
+    val filteredApps = remember(realApps, query, sortMode, selectedColorIdx, appColorBuckets) {
         val q = query.trim()
-        val base = realApps.filter { q.isEmpty() || it.label.contains(q, ignoreCase = true) }
+        val base = realApps.filter { app ->
+            val matchesQuery = q.isEmpty() || app.label.contains(q, ignoreCase = true)
+            val matchesColor = selectedColorIdx < 0 || selectedColorIdx == 6 || appColorBuckets[app.key] == selectedColorIdx
+            matchesQuery && matchesColor
+        }
         when (sortMode) {
             2 -> base.sortedByDescending { it.installTimeMs }
             else -> base.sortedBy { it.label.lowercase() }
         }
     }
-    val glass = Color.White.copy(alpha = 0.13f)
+    val glass = Color.White.copy(alpha = 0.16f)
 
     // How far the search row must rise to sit just above the keyboard (0 when hidden).
     val ime = WindowInsets.ime
@@ -672,7 +768,6 @@ private fun AppDrawer(
             Modifier.offset(115.dp * u, 50.dp * v).size(130.dp * u, 31.dp * u)
                 .clip(CircleShape).background(glass).padding(1.5.dp * u)
         ) {
-            // Sliding white indicator driven by 300ms COUIMoveEase
             val trackW = 127f * u
             val leftW = trackW / 3f
             val rightW = trackW * 2f / 3f
@@ -692,7 +787,7 @@ private fun AppDrawer(
                         Modifier.fillMaxHeight().weight(if (value) 2f else 1f)
                             .clip(CircleShape)
                             .oemOutwardPressFeedback()
-                            .clickable { categories = value },
+                            .clickable { categories = value; openCategory = null },
                         contentAlignment = Alignment.Center
                     ) {
                         Label(
@@ -731,7 +826,7 @@ private fun AppDrawer(
                             val p = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
                             layout(p.width, h) { p.place(0, 0) }
                         }
-                        .padding(start = 16.dp * u, end = 28.dp * u)
+                        .padding(start = 16.dp * u, end = 30.dp * u)
                         .clipToBounds()
                         .oemRubberBand(),
                     verticalArrangement = Arrangement.spacedBy(16.dp * v),
@@ -740,63 +835,155 @@ private fun AppDrawer(
                 ) {
                     items(filteredApps.size, key = { filteredApps[it].key }) { idx ->
                         val app = filteredApps[idx]
+                        var itemBounds by remember { mutableStateOf(Rect.Zero) }
                         Column(
-                            modifier = Modifier.oemOutwardPressFeedback().clickable {
-                                RealAppsRepository.launchApp(context, app)
-                            },
+                            modifier = Modifier
+                                .onGloballyPositioned { itemBounds = it.boundsInRoot() }
+                                .oemOutwardPressFeedback()
+                                .combinedClickable(
+                                    onClick = { RealAppsRepository.launchApp(context, app) },
+                                    onLongClick = {
+                                        onLongClick(
+                                            SimApp(app.label, R.drawable.app_settings, app.category),
+                                            itemBounds,
+                                        )
+                                    },
+                                ),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
+                            // Exact device_profiles.xml: iconImageSize=56dp, iconTextSize=12sp
                             if (app.iconBitmap != null) {
                                 Image(
                                     bitmap = app.iconBitmap.asImageBitmap(),
                                     contentDescription = app.label,
-                                    modifier = Modifier.size(56.dp * u),
+                                    modifier = Modifier.size(56.dp * u).clip(RoundedCornerShape(14.dp * u)),
                                 )
                             } else {
-                                Box(Modifier.size(56.dp * u).clip(RoundedCornerShape(16.dp * u)).background(Color.White.copy(alpha = 0.2f)))
+                                Box(Modifier.size(56.dp * u).clip(RoundedCornerShape(14.dp * u)).background(Color.White.copy(alpha = 0.2f)))
                             }
-                            Spacer(Modifier.height(4.dp * u))
-                            Label(app.label, 11f * u, color = Color.White, align = TextAlign.Center)
+                            Spacer(Modifier.height(5.dp * u))
+                            Label(app.label, 12f * u, color = Color.White, align = TextAlign.Center)
                         }
                     }
                 }
             } else {
+                // Exact ColorOS `all_apps_category_item.xml`: 2-column category folder cards
                 val grouped = filteredApps.groupBy { it.category }.entries.sortedBy { it.key }
-                Column(
-                    Modifier.fillMaxWidth().offset(y = 112.dp * v)
-                        .height((592f * v).dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp * u, vertical = 8.dp * v)
-                        .oemRubberBand(),
-                    verticalArrangement = Arrangement.spacedBy(14.dp * v),
-                ) {
-                    grouped.forEach { (cat, list) ->
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(22.dp * u))
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .padding(14.dp * u),
-                            verticalArrangement = Arrangement.spacedBy(10.dp * v),
+                if (openCategory != null) {
+                    val catApps = grouped.firstOrNull { it.key == openCategory }?.value.orEmpty()
+                    Column(
+                        Modifier.fillMaxWidth().offset(y = 104.dp * v).height((600f * v).dp)
+                            .padding(horizontal = 16.dp * u)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { openCategory = null }.padding(vertical = 8.dp * v),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Label(cat, 14f * u, color = Color.White, weight = 700)
-                            list.chunked(4).forEach { rowApps ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp * u)) {
-                                    rowApps.forEach { app ->
-                                        Column(
-                                            Modifier.weight(1f).oemOutwardPressFeedback().clickable {
-                                                RealAppsRepository.launchApp(context, app)
-                                            },
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                        ) {
-                                            app.iconBitmap?.let {
-                                                Image(it.asImageBitmap(), app.label, Modifier.size(48.dp * u))
-                                            }
-                                            Spacer(Modifier.height(4.dp * u))
-                                            Label(app.label, 10f * u, color = Color.White, align = TextAlign.Center)
-                                        }
+                            Image(
+                                painter = painterResource(R.drawable.oem_back_arrow),
+                                contentDescription = "Back",
+                                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White),
+                                modifier = Modifier.size(22.dp * u),
+                            )
+                            Spacer(Modifier.width(8.dp * u))
+                            Label(openCategory!!, 17f * u, color = Color.White, weight = 700)
+                        }
+                        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                            columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(4),
+                            verticalArrangement = Arrangement.spacedBy(16.dp * v),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp * u),
+                            contentPadding = PaddingValues(top = 8.dp * v, bottom = 24.dp * v),
+                        ) {
+                            items(catApps.size, key = { catApps[it].key }) { idx ->
+                                val app = catApps[idx]
+                                var itemBounds by remember { mutableStateOf(Rect.Zero) }
+                                Column(
+                                    Modifier.onGloballyPositioned { itemBounds = it.boundsInRoot() }
+                                        .oemOutwardPressFeedback()
+                                        .combinedClickable(
+                                            onClick = { RealAppsRepository.launchApp(context, app) },
+                                            onLongClick = { onLongClick(SimApp(app.label, R.drawable.app_settings, app.category), itemBounds) },
+                                        ),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    app.iconBitmap?.let {
+                                        Image(it.asImageBitmap(), app.label, Modifier.size(56.dp * u).clip(RoundedCornerShape(14.dp * u)))
                                     }
-                                    repeat((4 - rowApps.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
+                                    Spacer(Modifier.height(5.dp * u))
+                                    Label(app.label, 12f * u, color = Color.White, align = TextAlign.Center)
                                 }
+                            }
+                        }
+                    }
+                } else {
+                    Column(
+                        Modifier.fillMaxWidth().offset(y = 112.dp * v)
+                            .height((592f * v).dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp * u, vertical = 8.dp * v)
+                            .oemRubberBand(),
+                        verticalArrangement = Arrangement.spacedBy(18.dp * v),
+                    ) {
+                        grouped.chunked(2).forEach { pair ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp * u)) {
+                                pair.forEach { (cat, list) ->
+                                    Column(
+                                        Modifier.weight(1f).oemOutwardPressFeedback().clickable { openCategory = cat },
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        // 2x2 ColorOS category card preview (top-left/top-right/bottom-left big icons + bottom-right 2x2 mini cluster)
+                                        Box(
+                                            Modifier.fillMaxWidth().aspectRatio(1f)
+                                                .clip(RoundedCornerShape(28.dp * u))
+                                                .background(Color.White.copy(alpha = 0.22f))
+                                                .border(0.75.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(28.dp * u))
+                                                .padding(14.dp * u)
+                                        ) {
+                                            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp * u)) {
+                                                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp * u)) {
+                                                    list.getOrNull(0)?.iconBitmap?.let {
+                                                        Image(it.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp * u)))
+                                                    } ?: Spacer(Modifier.weight(1f))
+                                                    list.getOrNull(1)?.iconBitmap?.let {
+                                                        Image(it.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp * u)))
+                                                    } ?: Spacer(Modifier.weight(1f))
+                                                }
+                                                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp * u)) {
+                                                    list.getOrNull(2)?.iconBitmap?.let {
+                                                        Image(it.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp * u)))
+                                                    } ?: Spacer(Modifier.weight(1f))
+                                                    if (list.size > 4) {
+                                                        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp * u)) {
+                                                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp * u)) {
+                                                                list.getOrNull(3)?.iconBitmap?.let {
+                                                                    Image(it.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp * u)))
+                                                                } ?: Spacer(Modifier.weight(1f))
+                                                                list.getOrNull(4)?.iconBitmap?.let {
+                                                                    Image(it.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp * u)))
+                                                                } ?: Spacer(Modifier.weight(1f))
+                                                            }
+                                                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp * u)) {
+                                                                list.getOrNull(5)?.iconBitmap?.let {
+                                                                    Image(it.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp * u)))
+                                                                } ?: Spacer(Modifier.weight(1f))
+                                                                list.getOrNull(6)?.iconBitmap?.let {
+                                                                    Image(it.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp * u)))
+                                                                } ?: Spacer(Modifier.weight(1f))
+                                                            }
+                                                        }
+                                                    } else {
+                                                        list.getOrNull(3)?.iconBitmap?.let {
+                                                            Image(it.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp * u)))
+                                                        } ?: Spacer(Modifier.weight(1f))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp * u))
+                                        Label(cat, 13f * u, color = Color.White, weight = 600, align = TextAlign.Center)
+                                    }
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
                     }
@@ -804,71 +991,174 @@ private fun AppDrawer(
             }
         }
 
-        // A-Z index rail (# at bottom)
-        if (!categories && WindowInsets.ime.getBottom(LocalDensity.current) == 0) Column(
-            Modifier.offset(342.dp * u, 221.dp * v).width(17.dp * u),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZ#".forEach { ch ->
-                Label(
-                    ch.toString(),
-                    11f * u,
-                    Modifier.height(14.dp * u).oemOutwardPressFeedback().clickable {
-                        val i = filteredApps.indexOfFirst { a ->
-                            if (ch == '#') !a.label.first().isLetter()
-                            else a.label.first().uppercaseChar() >= ch
-                        }
-                        if (i >= 0) jump.launch { gridState.animateScrollToItem(i) }
+        // A-Z index rail (# at bottom) with animated floating letter popup bubble (`fastscroll_popup_*`)
+        val letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#"
+        if (!categories && WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
+            Column(
+                Modifier.offset(340.dp * u, 210.dp * v).width(19.dp * u)
+                    .pointerInput(filteredApps) {
+                        detectVerticalDragGestures(
+                            onDragStart = { offset ->
+                                val idx = ((offset.y / size.height) * letters.length).toInt().coerceIn(0, letters.lastIndex)
+                                val ch = letters[idx]
+                                activeLetter = ch
+                                val target = filteredApps.indexOfFirst { a ->
+                                    if (ch == '#') !a.label.first().isLetter() else a.label.first().uppercaseChar() >= ch
+                                }
+                                if (target >= 0) jump.launch { gridState.scrollToItem(target) }
+                            },
+                            onDragEnd = { activeLetter = null },
+                            onDragCancel = { activeLetter = null },
+                            onVerticalDrag = { change, _ ->
+                                val idx = ((change.position.y / size.height) * letters.length).toInt().coerceIn(0, letters.lastIndex)
+                                val ch = letters[idx]
+                                if (activeLetter != ch) {
+                                    activeLetter = ch
+                                    val target = filteredApps.indexOfFirst { a ->
+                                        if (ch == '#') !a.label.first().isLetter() else a.label.first().uppercaseChar() >= ch
+                                    }
+                                    if (target >= 0) jump.launch { gridState.scrollToItem(target) }
+                                }
+                            },
+                        )
                     },
-                    color = Color.White.copy(alpha = 0.55f),
-                    weight = 700,
-                )
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                letters.forEach { ch ->
+                    val isCurrent = activeLetter == ch
+                    Label(
+                        ch.toString(),
+                        if (isCurrent) 13f * u else 10.5f * u,
+                        Modifier.height(14.dp * u).clickable {
+                            activeLetter = ch
+                            val i = filteredApps.indexOfFirst { a ->
+                                if (ch == '#') !a.label.first().isLetter()
+                                else a.label.first().uppercaseChar() >= ch
+                            }
+                            if (i >= 0) jump.launch { gridState.animateScrollToItem(i) }
+                            jump.launch {
+                                kotlinx.coroutines.delay(500)
+                                if (activeLetter == ch) activeLetter = null
+                            }
+                        },
+                        color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.58f),
+                        weight = if (isCurrent) 800 else 700,
+                    )
+                }
+            }
+            // Floating letter popup bubble (`fastscroll_popup_width=40dp`, `fastscroll_popup_height=40dp`, `20sp`)
+            activeLetter?.let { ch ->
+                val idx = letters.indexOf(ch).coerceAtLeast(0)
+                val yOff = 210f * v + idx * 14f * u - 14f * u
+                Box(
+                    Modifier.offset(282.dp * u, yOff.dp).size(40.dp * u)
+                        .clip(CircleShape)
+                        .background(Accent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Label(ch.toString(), 20f * u, color = Color.White, weight = 700)
+                }
             }
         }
 
-        // Search pill 276 x 39dp and round color filter button
-        OemLauncherMaterialSurface(
-            presetKey = "t",
-            cornerRadius = 24.dp * u,
-            spotlight = false,
-            modifier = liftWithKeyboard.offset(16.dp * u, 721.dp * v).size(276.dp * u, 39.dp * u).oemOutwardPressFeedback(),
-        ) {
-            Box(
-                Modifier.fillMaxSize().padding(start = 40.dp * u),
-                contentAlignment = Alignment.CenterStart
+        // Animated Color Filter Swatch Bar above search bar (`ColorFilterHelper.java`)
+        if (colorFilterOpen || colorBarProgress > 0.02f) {
+            Row(
+                liftWithKeyboard.offset(16.dp * u, 668.dp * v)
+                    .width(327.dp * u)
+                    .height(44.dp * u)
+                    .graphicsLayer {
+                        alpha = colorBarProgress.coerceIn(0f, 1f)
+                        translationY = (1f - colorBarProgress) * 18.dp.toPx()
+                        scaleX = 0.92f + 0.08f * colorBarProgress
+                        scaleY = 0.92f + 0.08f * colorBarProgress
+                    }
+                    .clip(CircleShape)
+                    .background(Color(0xD820242A))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                    .padding(horizontal = 12.dp * u),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                if (query.isEmpty()) Label("Search for an app", 14f * u, color = Color.White.copy(alpha = 0.6f))
-                BasicTextField(
-                    value = query, onValueChange = { query = it }, singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = (14f * u).sp,
-                        fontFamily = rememberColorOSFont(500)),
-                    cursorBrush = SolidColor(Color.White), modifier = Modifier.fillMaxWidth()
-                )
+                colorSwatches.forEachIndexed { idx, (_, swatchColor) ->
+                    val selected = selectedColorIdx == idx
+                    Box(
+                        Modifier.size(30.dp * u).clickable {
+                            selectedColorIdx = if (selected) -1 else idx
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) {
+                            // Halo drop-shadow circle (`subButtonRadius * 1.5f` from ColorFilterHelper.java)
+                            Box(
+                                Modifier.size(28.dp * u).clip(CircleShape).background(
+                                    if (idx == 6) Color(0x66C567DA) else swatchColor.copy(alpha = 0.48f)
+                                )
+                            )
+                        }
+                        if (idx == 6) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_sub_btn_colorful),
+                                contentDescription = "All colors",
+                                modifier = Modifier.size((if (selected) 22f else 18f).dp * u).clip(CircleShape),
+                            )
+                        } else {
+                            Box(
+                                Modifier.size((if (selected) 22f else 18f).dp * u)
+                                    .clip(CircleShape)
+                                    .background(swatchColor)
+                                    .border(if (selected) 1.5.dp else 0.75.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                            )
+                        }
+                    }
+                }
             }
         }
-        Canvas(liftWithKeyboard.offset(29.dp * u, 721.dp * v + 13.dp * u).size(13.dp * u)) {
-            val c = Color.White.copy(alpha = 0.6f)
-            val w = 1.6.dp.toPx()
-            drawCircle(c, size.width * 0.38f, Offset(size.width * 0.42f, size.height * 0.42f),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(w))
-            drawLine(c, Offset(size.width * 0.7f, size.height * 0.7f), Offset(size.width, size.height), w)
-        }
-        OemLauncherMaterialSurface(
-            presetKey = "t",
-            cornerRadius = 20.dp * u,
-            spotlight = false,
-            modifier = liftWithKeyboard.offset(304.dp * u, 721.dp * v).size(39.dp * u).oemOutwardPressFeedback()
-                .clickable { categories = !categories },
+
+        // Translucent Search Pill (NO rectangle blur!) with exact OEM search icon
+        Box(
+            liftWithKeyboard.offset(16.dp * u, 721.dp * v).size(276.dp * u, 40.dp * u)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.22f))
+                .border(0.75.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                .oemOutwardPressFeedback(),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.size(20.dp * u).clip(CircleShape).background(
-                        Brush.sweepGradient(listOf(Color.Red, Color.Magenta, Color.Blue, Color.Cyan,
-                            Color.Green, Color.Yellow, Color.Red))
-                    )
+            Row(Modifier.fillMaxSize().padding(horizontal = 14.dp * u), verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(R.drawable.oem_search_icon),
+                    contentDescription = "Search",
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White.copy(alpha = 0.78f)),
+                    modifier = Modifier.size(18.dp * u),
                 )
-                Box(Modifier.size(8.dp * u).clip(CircleShape).background(Color(0xFF4A5058)))
+                Spacer(Modifier.width(10.dp * u))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) Label("Search for an app", 14f * u, color = Color.White.copy(alpha = 0.70f))
+                    BasicTextField(
+                        value = query, onValueChange = { query = it }, singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = (14f * u).sp,
+                            fontFamily = rememberColorOSFont(500)),
+                        cursorBrush = SolidColor(Color.White), modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
+        }
+
+        // Circular translucent rainbow RGB color filter button (NO rectangle blur!)
+        Box(
+            liftWithKeyboard.offset(304.dp * u, 721.dp * v).size(40.dp * u)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = if (colorFilterOpen || selectedColorIdx >= 0) 0.34f else 0.22f))
+                .border(0.75.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                .oemOutwardPressFeedback()
+                .clickable { colorFilterOpen = !colorFilterOpen },
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_main_btn_color_filter),
+                contentDescription = "Color filter",
+                modifier = Modifier.size(26.dp * u),
+            )
         }
 
         // Exact OEM App Drawer 3-dot Menu (`OplusLauncherAllAppsContainerView.java:685-735`)
@@ -915,6 +1205,11 @@ private fun AppDrawer(
                             menuOpen = false
                             val intent = android.content.Intent(context, home.oplus.SettingsActivity::class.java)
                             context.startActivity(intent)
+                            @Suppress("DEPRECATION")
+                            (context as? android.app.Activity)?.overridePendingTransition(
+                                R.anim.oplus_open_slide_enter,
+                                R.anim.oplus_open_slide_exit_flexible,
+                            )
                         }.padding(horizontal = 18.dp * u),
                         contentAlignment = Alignment.CenterStart,
                     ) { Label("App drawer settings", 15f * u, color = Ink, weight = 500) }
@@ -984,8 +1279,21 @@ private fun Pill(text: String, u: Float, modifier: Modifier, bg: Color, fg: Colo
 }
 
 @Composable
-private fun EditChrome(u: Float, v: Float, onDone: () -> Unit, onPanel: (Panel) -> Unit,
-    count: Int, onCancel: () -> Unit, onRemove: () -> Unit, onWallpaperStyle: () -> Unit) {
+private fun EditChrome(
+    u: Float,
+    v: Float,
+    onDone: () -> Unit,
+    onPanel: (Panel) -> Unit,
+    count: Int,
+    pageCount: Int,
+    currentPage: Int,
+    selectedKeys: Set<String>,
+    removedKeys: Set<String>,
+    onCancel: () -> Unit,
+    onRemove: () -> Unit,
+    onWallpaperStyle: () -> Unit,
+) {
+    val pagesData = listOf(Screen0, Screen1)
     Box(Modifier.fillMaxSize()) {
         HomeEditTopGlassButton(
             text = if (count > 0) "Cancel" else "Group",
@@ -1001,11 +1309,46 @@ private fun EditChrome(u: Float, v: Float, onDone: () -> Unit, onPanel: (Panel) 
             onClick = onDone,
         )
         if (count > 0) {
-            Row(Modifier.align(Alignment.TopCenter).offset(y = 612.dp * v), horizontalArrangement = Arrangement.spacedBy(7.dp * u)) {
-                repeat(5) { Box(Modifier.size(40.dp * u, 62.dp * v).clip(RoundedCornerShape(8.dp * u))
-                    .background(Color.White.copy(alpha = 0.18f))
-                    .border(1.dp, if (it == 2) Color.White else Color.Transparent, RoundedCornerShape(8.dp * u))) }
+            // Live miniature page preview cards matching screenshot 2 & 3
+            Row(
+                Modifier.align(Alignment.TopCenter).offset(y = 602.dp * v),
+                horizontalArrangement = Arrangement.spacedBy(8.dp * u),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(pageCount) { pIdx ->
+                    val pageItems = pagesData.getOrElse(pIdx) { emptyList() }.filter { it.label !in removedKeys }
+                    val isCurrent = pIdx == currentPage
+                    Box(
+                        Modifier.size(44.dp * u, 70.dp * v)
+                            .clip(RoundedCornerShape(9.dp * u))
+                            .background(Color.White.copy(alpha = if (isCurrent) 0.28f else 0.16f))
+                            .border(
+                                if (isCurrent) 1.5.dp else 0.75.dp,
+                                if (isCurrent) Color.White else Color.White.copy(alpha = 0.28f),
+                                RoundedCornerShape(9.dp * u),
+                            )
+                            .padding(horizontal = 4.dp * u, vertical = 5.dp * v)
+                    ) {
+                        // Draw proportional miniature dots/blocks for real icons, folders & widgets on that page
+                        val cellW = (36f * u) / 4f
+                        val cellH = (60f * v) / 6f
+                        pageItems.forEach { cell ->
+                            val isSelected = cell.label in selectedKeys
+                            val dotColor = if (isSelected) Accent else Color.White.copy(alpha = 0.78f)
+                            val w = (cell.spanX * cellW - 2f * u).coerceAtLeast(3f * u)
+                            val h = (cell.spanY * cellH - 2f * v).coerceAtLeast(3f * v)
+                            val r = if (cell.spanX >= 2 || cell.spanY >= 2) 3.dp * u else 1.5.dp * u
+                            Box(
+                                Modifier.offset(x = (cell.x * cellW).dp, y = (cell.y * cellH).dp)
+                                    .size(w.dp, h.dp)
+                                    .clip(RoundedCornerShape(r))
+                                    .background(dotColor)
+                            )
+                        }
+                    }
+                }
             }
+            // Floating multi-select stacked badge indicator
             Row(
                 Modifier.fillMaxWidth().offset(y = 694.dp * v),
                 horizontalArrangement = Arrangement.spacedBy(4.dp * u, Alignment.CenterHorizontally),
@@ -1063,10 +1406,44 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
             Pill("Close", u, Modifier.align(Alignment.CenterStart), Color.White, Ink, close)
             Label("Widgets", 15f * u, Modifier.align(Alignment.Center), color = Ink, weight = 700)
             Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp * u)) {
-                listOf("▤", "⌕").forEach {
-                    Box(Modifier.size(28.dp * u).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-                        Label(it, 15f * u, color = Ink, weight = 700)
+                // Shopping bag with checkmark icon (matching ColorOS Widgets header)
+                Box(Modifier.size(32.dp * u).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.size(16.dp * u)) {
+                        val w = size.width; val h = size.height
+                        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+                        // Bag handle
+                        drawArc(
+                            color = Ink, startAngle = 180f, sweepAngle = 180f, useCenter = false,
+                            topLeft = Offset(w * 0.28f, h * 0.06f),
+                            size = androidx.compose.ui.geometry.Size(w * 0.44f, h * 0.36f),
+                            style = stroke,
+                        )
+                        // Bag body
+                        val bag = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(w * 0.14f, h * 0.30f)
+                            lineTo(w * 0.86f, h * 0.30f)
+                            lineTo(w * 0.92f, h * 0.90f)
+                            lineTo(w * 0.08f, h * 0.90f)
+                            close()
+                        }
+                        drawPath(bag, color = Ink, style = stroke)
+                        // Checkmark inside bag
+                        val check = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(w * 0.34f, h * 0.60f)
+                            lineTo(w * 0.46f, h * 0.72f)
+                            lineTo(w * 0.68f, h * 0.49f)
+                        }
+                        drawPath(check, color = Ink, style = stroke)
                     }
+                }
+                // Exact decompiled coui_search_view_icon_normal
+                Box(Modifier.size(32.dp * u).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                    Image(
+                        painter = painterResource(R.drawable.oem_search_icon),
+                        contentDescription = "Search widgets",
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Ink),
+                        modifier = Modifier.size(16.dp * u),
+                    )
                 }
             }
         }
@@ -1166,60 +1543,103 @@ private fun Toggle(on: Boolean, u: Float, onChange: (Boolean) -> Unit) {
 private fun LayoutPanel(u: Float, v: Float, close: () -> Unit) {
     var columns by remember { mutableIntStateOf(HomePrefs.columns) }
     var hide by remember { mutableStateOf(HomePrefs.hideNames) }
-    var effect by remember { mutableStateOf(HomePrefs.scrollEffect) }
-    val effects = listOf("Default", "Cube", "Cylinder", "Rotation", "Stack", "Slant")
     Box(Modifier.fillMaxSize().blockTouches()) {
         Image(painterResource(R.drawable.home_wallpaper_blur), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Pill("Cancel", u, Modifier.offset(19.dp * u, 46.dp * v), EditGreen, onClick = close)
-        Label("Layout", 13f * u, Modifier.align(Alignment.TopCenter).offset(y = 38.dp * v), weight = 700)
-        Pill("Apply", u, Modifier.align(Alignment.TopEnd).offset((-19).dp * u, 46.dp * v), EditGreen) {
+        Pill("Cancel", u, Modifier.offset(19.dp * u, 46.dp * v), Color.White.copy(alpha = 0.28f), onClick = close)
+        Label("Layout", 15f * u, Modifier.align(Alignment.TopCenter).offset(y = 50.dp * v), weight = 700)
+        Pill("Apply", u, Modifier.align(Alignment.TopEnd).offset((-19).dp * u, 46.dp * v), Color.White.copy(alpha = 0.28f)) {
             HomePrefs.columns = columns
             HomePrefs.hideNames = hide
-            HomePrefs.scrollEffect = effect
             close()
         }
-        AppGrid(AllApps, u, columns, Modifier.offset(y = 92.dp * v), hideNames = hide) { _, _ -> }
-        // Live Scroll Effect selector
-        Column(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 178.dp * v, start = 16.dp * u, end = 16.dp * u),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Label("Page Transition Effect", 12f * u, color = Color.White.copy(alpha = 0.85f), weight = 700)
-            Spacer(Modifier.height(8.dp * u))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp * u)) {
-                effects.forEach { name ->
-                    val on = effect == name
-                    Box(
-                        Modifier.weight(1f).height(32.dp * u)
-                            .clip(CircleShape)
-                            .background(if (on) Color.White else Color.White.copy(alpha = 0.22f))
-                            .clickable { effect = name },
-                        contentAlignment = Alignment.Center,
-                    ) { Label(name.take(4), 10f * u, color = if (on) Ink else Color.White, weight = 700) }
-                }
-            }
-        }
+        AppGrid(AllApps, u, columns, Modifier.offset(y = 96.dp * v), hideNames = hide) { _, _ -> }
+
+        // Exact ColorOS `bottom_dialog_toggle_bar_layout.xml` bottom rounded white sheet
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 28.dp * u, topEnd = 28.dp * u))
-                .background(Color(0x99E8E8EA)).padding(18.dp * u)
+                .background(Color(0xF5F5F6F8))
+                .padding(horizontal = 20.dp * u, vertical = 20.dp * u)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp * u)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp * u)) {
                 listOf(4, 5).forEach { n ->
+                    val selected = columns == n
                     Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(14.dp * u)).background(Color(0x22000000))
-                            .border(1.5.dp, if (columns == n) Accent else Color.Transparent, RoundedCornerShape(14.dp * u))
-                            .oemOutwardPressFeedback().clickable { columns = n }.padding(vertical = 14.dp * u),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        Modifier.weight(1f)
+                            .clip(RoundedCornerShape(18.dp * u))
+                            .background(Color(0xFFECEEEF))
+                            .border(
+                                width = if (selected) 2.dp else 0.dp,
+                                color = if (selected) Accent else Color.Transparent,
+                                shape = RoundedCornerShape(18.dp * u),
+                            )
+                            .oemOutwardPressFeedback()
+                            .clickable { columns = n }
+                            .padding(vertical = 16.dp * u),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Label("$n columns", 11f * u, color = Ink, weight = 600)
+                        // Exact decompiled `item_prview_togglebar_dialog_layout_item_bg` 48x68 phone bezel
+                        Box(Modifier.size(48.dp * u, 68.dp * u), contentAlignment = Alignment.Center) {
+                            Image(
+                                painter = painterResource(R.drawable.item_prview_togglebar_dialog_layout_item_bg),
+                                contentDescription = "$n columns preview",
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Column(
+                                Modifier.fillMaxSize().padding(horizontal = 6.dp * u, vertical = 9.dp * u),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                // Top 2 rows of app icon dots matching column count (4 or 5)
+                                repeat(2) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        repeat(n) {
+                                            Box(
+                                                Modifier.size((if (n == 4) 6.5f else 5f).dp * u)
+                                                    .clip(RoundedCornerShape(1.8.dp * u))
+                                                    .background(Color.White.copy(alpha = 0.88f))
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.weight(1f))
+                                // Dock row of dots
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    repeat(n) {
+                                        Box(
+                                            Modifier.size((if (n == 4) 6.5f else 5f).dp * u)
+                                                .clip(RoundedCornerShape(1.8.dp * u))
+                                                .background(Color.White.copy(alpha = 0.72f))
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp * u))
+                        Label(
+                            "$n columns",
+                            12.5f * u,
+                            color = if (selected) Accent else Ink,
+                            weight = 600,
+                        )
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp * u, bottom = 14.dp * u), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(18.dp * u))
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0x22000000)))
+            Row(
+                Modifier.fillMaxWidth().padding(top = 14.dp * u, bottom = 10.dp * u),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(Modifier.weight(1f)) {
-                    Label("Hide icon names", 13f * u, color = Ink, weight = 700)
-                    Label("Your Home screen layout will change.", 11f * u, color = Color(0xFF555555))
+                    Label("Hide icon names", 15f * u, color = Ink, weight = 600)
+                    Spacer(Modifier.height(2.dp * u))
+                    Label("Your Home screen layout will change.", 12f * u, color = Color(0xFF6B7078))
                 }
                 Toggle(hide, u) { hide = it }
             }

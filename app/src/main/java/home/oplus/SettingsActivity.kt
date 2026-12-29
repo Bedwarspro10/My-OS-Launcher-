@@ -45,7 +45,12 @@ class SettingsActivity : Activity() {
     }
 
     private fun back() {
-        if (stack.size == 1) { finish(); return }
+        if (stack.size == 1) {
+            finish()
+            @Suppress("DEPRECATION")
+            overridePendingTransition(R.anim.coui_close_slide_enter, R.anim.coui_close_slide_exit)
+            return
+        }
         val old = host.getChildAt(host.childCount - 1)
         stack.removeAt(stack.lastIndex)
         // Rebuilt so that summaries show the latest values.
@@ -76,11 +81,13 @@ class SettingsActivity : Activity() {
                 setStroke(dp(1), 0x40FFFFFF)
             }
             elevation = dp(4).toFloat()
-            val chevron = text("‹", 28f, R.color.label).apply {
-                gravity = Gravity.CENTER
-                includeFontPadding = false
+            val arrow = ImageView(this@SettingsActivity).apply {
+                setImageResource(R.drawable.oem_back_arrow)
+                setColorFilter(col(R.color.label))
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(9), dp(9), dp(9), dp(9))
             }
-            addView(chevron, FrameLayout.LayoutParams(-1, -1))
+            addView(arrow, FrameLayout.LayoutParams(-1, -1))
             setOnClickListener {
                 animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).withEndAction {
                     animate().scaleX(1f).scaleY(1f).setDuration(140).setInterpolator(curve).start()

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:height="68dp"
+    android:width="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="68">
+    <path
+        android:fillColor="@drawable/_item_prview_togglebar_dialog_layout_item_bg__0_res_0x7f080487"
+        android:pathData="M8,0.7L40,0.7A7.3,7.3 0,0 1,47.3 8L47.3,60A7.3,7.3 0,0 1,40 67.3L8,67.3A7.3,7.3 0,0 1,0.7 60L0.7,8A7.3,7.3 0,0 1,8 0.7z"/>
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M8,0.7L40,0.7A7.3,7.3 0,0 1,47.3 8L47.3,60A7.3,7.3 0,0 1,40 67.3L8,67.3A7.3,7.3 0,0 1,0.7 60L0.7,8A7.3,7.3 0,0 1,8 0.7z"
+        android:strokeColor="#474747"
+        android:strokeWidth="1.4"/>
+</vector>

@@ -1,5 +1,9 @@
 package com.coloros.lockscreen.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -130,7 +134,7 @@ internal class OemApp(val label: String, val res: String)
 
 private fun app(label: String, res: String = "app_" + label.lowercase().replace(" ", "_")) = OemApp(label, res)
 
-private class Cell(
+internal class Cell(
     val x: Int,
     val y: Int,
     val label: String,
@@ -153,7 +157,7 @@ private val StyledSettings = app("Settings", "app_settings")
 private val StyledPhotos = app("Photos", "app_gallery")
 private val StyledCalculator = app("Calculator", "app_calculator")
 
-private val Screen0 = mutableStateListOf(
+internal val Screen0 = mutableStateListOf(
     one(0, 4, StyledWeather),
     one(1, 4, StyledPhotos),
     one(2, 4, StyledSettings),
@@ -165,7 +169,7 @@ private val Screen0 = mutableStateListOf(
     ),
 )
 
-private val Screen1 = mutableStateListOf(
+internal val Screen1 = mutableStateListOf(
     one(0, 0, StyledOSee),
     folder(
         1, 0, "Essentials",
@@ -221,35 +225,54 @@ internal fun FolderLayer() {
     BackHandler { closing = true }
     val pages = folder.apps.chunked(9)
     val pager = rememberPagerState { pages.size.coerceAtLeast(1) }
-    Column(
+    Box(
         Modifier.fillMaxSize()
-            .clickable(remember { MutableInteractionSource() }, null) { closing = true }
-            .graphicsLayer {
-                val k = 0.42f + 0.58f * scaleAnim.value
-                scaleX = k; scaleY = k
-                alpha = alphaAnim.value.coerceIn(0f, 1f)
-            },
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .background(Color.Black.copy(alpha = 0.22f * alphaAnim.value.coerceIn(0f, 1f)))
+            .clickable(remember { MutableInteractionSource() }, null) { closing = true },
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            folder.label,
-            modifier = if (folder.spanX >= 2) Modifier.fillMaxWidth().padding(start = 40.dp) else Modifier,
-            color = Color.White,
-            fontSize = if (folder.spanX >= 2) 26.sp else 24.sp, // Exact dimens: big_folder_text_size=26dp, folder_name_text_size=24sp
-            fontFamily = rememberColorOSFont(600),
-            style = ColorOSTextStyle,
-        )
-        Spacer(Modifier.height(14.dp))
-        LauncherGlass(
-            Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(340.dp)
-                .clickable(remember { MutableInteractionSource() }, null) {},
-            RoundedCornerShape(30.dp), // Exact dimen: folder_content_background_radius = 30dp
-            tint = Color.White.copy(alpha = 0.18f),
-            stroked = true,
+        Column(
+            Modifier.fillMaxWidth()
+                .graphicsLayer {
+                    val k = 0.42f + 0.58f * scaleAnim.value
+                    scaleX = k; scaleY = k
+                    alpha = alphaAnim.value.coerceIn(0f, 1f)
+                },
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
-                Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 16.dp)) {
+            Text(
+                folder.label,
+                modifier = if (folder.spanX >= 2) Modifier.fillMaxWidth().padding(start = 40.dp) else Modifier,
+                color = Color.White,
+                fontSize = if (folder.spanX >= 2) 26.sp else 24.sp, // Exact dimens: big_folder_text_size=26dp, folder_name_text_size=24sp
+                fontFamily = rememberColorOSFont(600),
+                style = ColorOSTextStyle,
+            )
+            Spacer(Modifier.height(14.dp))
+            Box(
+                Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(340.dp)
+                    .clip(RoundedCornerShape(30.dp)) // Exact dimen: folder_content_background_radius = 30dp
+                    .clickable(remember { MutableInteractionSource() }, null) {},
+            ) {
+                // Full-area frosted blur backdrop covering all 4 sides of the folder
+                val blurBmp = LocalBlurredWallpaper.current
+                if (blurBmp != null) {
+                    Image(
+                        bitmap = blurBmp.bitmap.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().blur(28.dp), // OplusBlurProperties raw 120 scaled for Compose
+                    )
+                }
+                LauncherGlass(
+                    Modifier.fillMaxSize(),
+                    RoundedCornerShape(30.dp),
+                    tint = Color.White.copy(alpha = 0.24f),
+                    stroked = true,
+                ) {
+                    HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
+                        Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 16.dp)) {
                     pages.getOrElse(page) { emptyList() }.chunked(3).forEachIndexed { rIdx, row ->
                         Row(Modifier.height(if (folder.spanX >= 2) 100.dp else 104.dp)) {
                             row.forEachIndexed { cIdx, appEntry ->
@@ -292,7 +315,8 @@ internal fun FolderLayer() {
                     }
                 }
             }
-        }
+            }
+            }
         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (pages.size > 1) repeat(pages.size) {
                 Box(
@@ -300,6 +324,7 @@ internal fun FolderLayer() {
                         .background(Color.White.copy(alpha = if (it == pager.currentPage) 1f else 0.35f)),
                 )
             }
+        }
         }
     }
 }
@@ -976,14 +1001,38 @@ internal fun OplusBottomArea(
                 .unlockFlyIn()
                 .then(
                     if (showDock) Modifier
-                    else Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 14.dp)
+                    else Modifier.clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                        .padding(horizontal = 12.dp)
                 ),
             horizontalArrangement = Arrangement.spacedBy(OplusHome.DotGap, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            repeat(pageCount) {
-                Box(Modifier.size(OplusHome.Dot).clip(CircleShape)
-                    .background(if (it == currentPage) OplusHome.DotOn else OplusHome.DotOff))
+            repeat(pageCount) { pageIdx ->
+                if (pageIdx == 0) {
+                    // Home page indicator icon (cannot be deleted)
+                    val active = currentPage == 0
+                    val tint = if (active) OplusHome.DotOn else OplusHome.DotOff
+                    Canvas(Modifier.size(10.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        val house = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(w * 0.5f, h * 0.08f)
+                            lineTo(w * 0.94f, h * 0.48f)
+                            lineTo(w * 0.80f, h * 0.48f)
+                            lineTo(w * 0.80f, h * 0.92f)
+                            lineTo(w * 0.20f, h * 0.92f)
+                            lineTo(w * 0.20f, h * 0.48f)
+                            lineTo(w * 0.06f, h * 0.48f)
+                            close()
+                        }
+                        drawPath(house, color = tint)
+                    }
+                } else {
+                    Box(Modifier.size(OplusHome.Dot).clip(CircleShape)
+                        .background(if (pageIdx == currentPage) OplusHome.DotOn else OplusHome.DotOff))
+                }
             }
         }
         if (!showDock) return@Box

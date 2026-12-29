@@ -1457,8 +1457,14 @@ private fun Modifier.blockTouches() = pointerInput(Unit) { detectTapGestures { }
 @Composable
 private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     var tab by remember { mutableIntStateOf(0) }
     var visible by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var widgetQuery by remember { mutableStateOf("") }
+    val iconPx = remember(density, u) { with(density) { (38.dp * u).roundToPx().coerceIn(48, 128) } }
+
+    BackHandler(onBack = close)
     LaunchedEffect(Unit) { visible = true }
     val slideY by animateFloatAsState(
         targetValue = if (visible) 0f else 1f,
@@ -1473,6 +1479,11 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
             runCatching { RealAppsRepository.loadRealWidgets(context) }.getOrDefault(emptyList())
         }
     }
+    val filteredGroups = remember(realGroups, widgetQuery) {
+        val q = widgetQuery.trim()
+        if (q.isEmpty()) realGroups
+        else realGroups.filter { it.appLabel.contains(q, ignoreCase = true) }
+    }
     val blurBg = LocalBlurredWallpaper.current
 
     Column(
@@ -1484,10 +1495,7 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
             }
             .padding(top = 93.dp * v)
             .clip(RoundedCornerShape(topStart = 30.dp * u, topEnd = 30.dp * u))
-            .then(
-                if (blurBg != null) Modifier.background(SheetBg.copy(alpha = 0.88f))
-                else Modifier.background(SheetBg.copy(alpha = 0.96f))
-            )
+            .background(if (blurBg != null) SheetBg.copy(alpha = 0.90f) else SheetBg.copy(alpha = 0.97f))
             .blockTouches()
             .padding(horizontal = 14.dp * u)
     ) {
@@ -1500,14 +1508,12 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
                     Canvas(Modifier.size(16.dp * u)) {
                         val w = size.width; val h = size.height
                         val stroke = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
-                        // Bag handle
                         drawArc(
                             color = Ink, startAngle = 180f, sweepAngle = 180f, useCenter = false,
                             topLeft = Offset(w * 0.28f, h * 0.06f),
                             size = androidx.compose.ui.geometry.Size(w * 0.44f, h * 0.36f),
                             style = stroke,
                         )
-                        // Bag body
                         val bag = androidx.compose.ui.graphics.Path().apply {
                             moveTo(w * 0.14f, h * 0.30f)
                             lineTo(w * 0.86f, h * 0.30f)
@@ -1516,7 +1522,6 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
                             close()
                         }
                         drawPath(bag, color = Ink, style = stroke)
-                        // Checkmark inside bag
                         val check = androidx.compose.ui.graphics.Path().apply {
                             moveTo(w * 0.34f, h * 0.60f)
                             lineTo(w * 0.46f, h * 0.72f)
@@ -1526,7 +1531,11 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
                     }
                 }
                 // Exact decompiled coui_search_view_icon_normal
-                Box(Modifier.size(32.dp * u).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(32.dp * u).clip(CircleShape).background(Color.White)
+                        .clickable { searchOpen = !searchOpen; if (!searchOpen) widgetQuery = "" },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Image(
                         painter = painterResource(R.drawable.oem_search_icon),
                         contentDescription = "Search widgets",
@@ -1536,51 +1545,80 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
                 }
             }
         }
+        if (searchOpen) {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp * u).height(38.dp * u)
+                    .clip(CircleShape).background(Color.White).padding(horizontal = 14.dp * u),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (widgetQuery.isEmpty()) Label("Search widgets", 13f * u, color = Color(0xFF8A8A8F))
+                    BasicTextField(
+                        value = widgetQuery,
+                        onValueChange = { widgetQuery = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Ink, fontSize = (13f * u).sp, fontFamily = rememberColorOSFont(500)),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp * u)) {
             listOf("All", "Featured").forEachIndexed { i, name ->
                 Pill(name, u, Modifier.weight(1f), if (tab == i) Color.White else Color(0xFFE2E2E5), Ink) { tab = i }
             }
         }
-        val scroll = rememberScrollState()
-        LaunchedEffect(tab) { scroll.scrollTo(0) }
         if (tab == 0) {
-            // Real installed widgets grouped by app (Flux Clock pinned at top)
-            Column(
-                Modifier.fillMaxSize().verticalScroll(scroll).padding(top = 12.dp * u, bottom = 24.dp * u),
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 12.dp * u, bottom = 28.dp * u),
                 verticalArrangement = Arrangement.spacedBy(8.dp * u),
             ) {
-                Row(
-                    Modifier.fillMaxWidth().height(64.dp * u)
-                        .clip(RoundedCornerShape(16.dp * u))
-                        .background(Color.White)
-                        .oemOutwardPressFeedback()
-                        .clickable { FluxState.removed = false; close() }
-                        .padding(horizontal = 12.dp * u),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(38.dp * u).clip(RoundedCornerShape(11.dp * u)).background(Accent.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center) {
-                        Label("◷", 18f * u, color = Accent, weight = 700)
-                    }
-                    Column(Modifier.padding(start = 12.dp * u)) {
-                        Label("Flux Clock", 13f * u, color = Ink, weight = 700)
-                        Label("Built-in • 1 widget", 10f * u, color = Color(0xFF7A7A80))
-                    }
-                }
-                realGroups.forEach { group ->
+                item(key = "flux_clock_builtin") {
                     Row(
                         Modifier.fillMaxWidth().height(64.dp * u)
                             .clip(RoundedCornerShape(16.dp * u))
                             .background(Color.White)
-                            .oemOutwardPressFeedback()
+                            .clickable { FluxState.removed = false; close() }
+                            .padding(horizontal = 12.dp * u),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(38.dp * u).clip(RoundedCornerShape(11.dp * u)).background(Accent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center) {
+                            Label("◷", 18f * u, color = Accent, weight = 700)
+                        }
+                        Column(Modifier.padding(start = 12.dp * u)) {
+                            Label("Flux Clock", 13f * u, color = Ink, weight = 700)
+                            Label("Built-in • 1 widget", 10f * u, color = Color(0xFF7A7A80))
+                        }
+                    }
+                }
+                items(filteredGroups.size, key = { filteredGroups[it].packageName }) { idx ->
+                    val group = filteredGroups[idx]
+                    val iconBmp = remember(group.packageName, iconPx) {
+                        RealAppsRepository.loadWidgetIconSafe(context, group.packageName, iconPx)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().height(64.dp * u)
+                            .clip(RoundedCornerShape(16.dp * u))
+                            .background(Color.White)
                             .clickable { close() }
                             .padding(horizontal = 12.dp * u),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (group.appIcon != null) {
-                            Image(group.appIcon.asImageBitmap(), group.appLabel, Modifier.size(38.dp * u).clip(RoundedCornerShape(11.dp * u)))
+                        if (iconBmp != null && !iconBmp.isRecycled) {
+                            Image(
+                                bitmap = iconBmp.asImageBitmap(),
+                                contentDescription = group.appLabel,
+                                modifier = Modifier.size(38.dp * u).clip(RoundedCornerShape(11.dp * u)),
+                            )
                         } else {
-                            Box(Modifier.size(38.dp * u).clip(RoundedCornerShape(11.dp * u)).background(Color(0xFFE5E7EB)))
+                            Box(
+                                Modifier.size(38.dp * u).clip(RoundedCornerShape(11.dp * u)).background(Color(0xFFE5E7EB)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Label(group.appLabel.take(1).uppercase(), 14f * u, color = Color(0xFF6B7280), weight = 700)
+                            }
                         }
                         Column(Modifier.padding(start = 12.dp * u).weight(1f)) {
                             Label(group.appLabel, 13f * u, color = Ink, weight = 700)
@@ -1593,13 +1631,13 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
             }
         } else {
             Column(
-                Modifier.verticalScroll(scroll).padding(vertical = 14.dp * u),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 14.dp * u),
                 verticalArrangement = Arrangement.spacedBy(10.dp * u),
             ) {
                 listOf("Flux Clock" to "Restore custom lock/home clock").forEach { (name, sub) ->
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(
-                            Modifier.fillMaxWidth().height(118.dp * u).oemOutwardPressFeedback()
+                            Modifier.fillMaxWidth().height(118.dp * u)
                                 .clip(RoundedCornerShape(22.dp * u)).background(Color.White)
                                 .clickable { FluxState.removed = false; close() },
                             contentAlignment = Alignment.Center,

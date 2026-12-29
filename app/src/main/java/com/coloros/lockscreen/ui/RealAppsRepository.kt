@@ -104,23 +104,23 @@ object RealAppsRepository {
         val providers = runCatching {
             AppWidgetManager.getInstance(appContext)?.installedProviders
         }.getOrNull() ?: return emptyList()
-        val sizePx = (36f * appContext.resources.displayMetrics.density).toInt().coerceIn(48, 128)
         val groups = runCatching {
             providers
-                .filter { it != null && it.provider != null }
+                .filter { it != null && it.provider != null && it.provider.packageName != null }
                 .groupBy { it.provider.packageName }
                 .mapNotNull { (pkg, widgets) ->
                     runCatching {
                         val appInfo = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
-                        val appLabel = appInfo?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() } ?: pkg
-                        val rawIcon = appInfo?.let { runCatching { pm.getApplicationIcon(it) }.getOrNull() }
+                        val appLabel = appInfo?.let { runCatching { pm.getApplicationLabel(it)?.toString() }.getOrNull() }
+                            ?.takeIf { it.isNotBlank() } ?: pkg
                         val safeWidgets = widgets.sortedBy { info ->
-                            runCatching { info.loadLabel(pm).orEmpty() }.getOrDefault("").lowercase()
+                            runCatching { info.loadLabel(pm)?.toString().orEmpty() }.getOrDefault("").lowercase()
                         }
+                        // Never call Drawable.draw() on a background thread (can native-crash on OEM themes)
                         RealWidgetGroup(
                             packageName = pkg,
                             appLabel = appLabel,
-                            appIcon = drawableToBitmap(rawIcon, sizePx),
+                            appIcon = null,
                             widgets = safeWidgets,
                         )
                     }.getOrNull()
@@ -129,6 +129,16 @@ object RealAppsRepository {
         }.getOrDefault(emptyList())
         cachedWidgets = groups
         return groups
+    }
+
+    /** Safely loads an app icon bitmap on the calling (UI) thread with strict size caps. */
+    fun loadWidgetIconSafe(context: Context, packageName: String, sizePx: Int): Bitmap? {
+        val safePx = sizePx.coerceIn(32, 128)
+        return runCatching {
+            val pm = context.packageManager
+            val raw = pm.getApplicationIcon(packageName).mutate()
+            drawableToBitmap(raw, safePx)
+        }.getOrNull()
     }
 
     private fun mapCategory(info: ApplicationInfo): String {

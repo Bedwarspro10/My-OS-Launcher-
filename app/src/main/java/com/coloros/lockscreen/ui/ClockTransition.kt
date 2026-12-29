@@ -130,12 +130,15 @@ internal class ClockTransition(startUnlocked: Boolean) {
         coroutineScope {
             springs.forEach { (region, animatable) ->
                 val key = staggerKey(region)
-                val omega = (2.0 * Math.PI / plan.response(key)).toFloat()
+                // The recording's unlock flight is slower than the stock plan and does not overshoot.
+                // The plan's per-digit stagger is kept.
+                val response = plan.response(key) * if (unlocked) 1.45f else 1.05f
+                val omega = (2.0 * Math.PI / response).toFloat()
                 launch {
                     animatable.animateTo(
                         if (unlocked) 1f else 0f,
                         spring(
-                            dampingRatio = 1f - plan.bounce(key),
+                            dampingRatio = if (unlocked) 0.94f else 0.9f,
                             stiffness = omega * omega,
                             visibilityThreshold = 0.0005f,
                         ),

@@ -135,24 +135,23 @@ fun ColorOSLockScreen() {
     // lock controls leave first, the Home wallpaper cross-fades in, then the apps spring into place.
     val chromeAlpha = remember { Animatable(if (isUnlocked) 0f else 1f) }
     val homeFade = remember { Animatable(if (isUnlocked) 1f else 0f) }
-    val homeEnter = remember { Animatable(if (isUnlocked) 1f else 0f) }
+    val entrance = remember { UnlockEntrance(isUnlocked) }
+    SideEffect {
+        entrance.pivot = {
+            clock.home.coords?.takeIf { homeHasClock && !FluxState.removed && it.isAttached }?.let {
+                it.localToRoot(androidx.compose.ui.geometry.Offset(it.size.width / 2f, it.size.height / 2f))
+            }
+        }
+    }
     LaunchedEffect(isUnlocked) {
         if (isUnlocked) {
-            launch { chromeAlpha.animateTo(0f, tween(150, easing = OemTracedAnimations.CouiMoveEase)) }
-            launch { homeFade.animateTo(1f, tween(260, delayMillis = 90, easing = OemTracedAnimations.CouiMoveEase)) }
-            delay(110)
-            homeEnter.snapTo(0f)
-            homeEnter.animateTo(
-                1f,
-                spring(
-                    dampingRatio = OemTracedAnimations.dampingForBounce(OemTracedAnimations.UNLOCK_HOTSEAT_BOUNCE),
-                    stiffness = OemTracedAnimations.stiffnessForResponse(OemTracedAnimations.UNLOCK_HOTSEAT_RESPONSE),
-                    visibilityThreshold = 0.001f,
-                ),
-            )
+            val stillVisible = homeFade.value > 0f
+            launch { chromeAlpha.animateTo(0f, tween(160, easing = OemTracedAnimations.CouiMoveEase)) }
+            launch { homeFade.animateTo(1f, tween(560, delayMillis = 40, easing = OemTracedAnimations.CouiMoveEase)) }
+            entrance.enter(stillVisible)
         } else {
-            launch { homeEnter.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 400f)) }
-            launch { homeFade.animateTo(0f, tween(300, delayMillis = 80, easing = OemTracedAnimations.CouiMoveEase)) }
+            launch { entrance.leave() }
+            launch { homeFade.animateTo(0f, tween(320, delayMillis = 90, easing = OemTracedAnimations.CouiMoveEase)) }
             chromeAlpha.animateTo(1f, tween(280, delayMillis = 180, easing = OemTracedAnimations.CouiMoveEase))
         }
     }
@@ -301,7 +300,7 @@ fun ColorOSLockScreen() {
         // Lock <-> Home: OPPO keeps the launcher underneath and fades/scales the keyguard layer on top.
         Box(modifier = Modifier.fillMaxSize()) {
             if (showHome) {
-              CompositionLocalProvider(LocalHomeEnter provides { homeEnter.value }) {
+              CompositionLocalProvider(LocalUnlockEntrance provides entrance) {
               Box(Modifier.fillMaxSize().graphicsLayer { alpha = homeFade.value }) {
                 // Untouched settings keep the launcher's stock artwork and its matching blur asset.
                 val homeSettings = editor.settings.home

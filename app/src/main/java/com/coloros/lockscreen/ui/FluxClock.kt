@@ -56,8 +56,7 @@ internal fun FluxClockWidget(
     settings: ClockSettings,
     onSettings: (ClockSettings) -> Unit,
     modifier: Modifier,
-    content: @Composable (width: Dp, height: Dp) -> Unit,
-    homeEditing: Boolean = false,
+    content: @Composable (width: Dp, height: Dp) -> Unit
 ) {
     if (FluxState.removed) return
     val context = LocalContext.current
@@ -65,9 +64,7 @@ internal fun FluxClockWidget(
     remember { FluxState.size = prefs.getInt("size", 2); 0 }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current.density
-    val height = remember { Animatable(prefs.getFloat("h", Sizes[FluxState.size])) }
-    // Negative = never resized: use the full width.
-    val width = remember { Animatable(prefs.getFloat("w", -1f)) }
+    val height = remember { Animatable(Sizes[FluxState.size]) }
     var y by remember { mutableFloatStateOf(prefs.getFloat("y", 56f)) }
     var x by remember { mutableFloatStateOf(prefs.getFloat("x", 0f)) }
     var framed by remember { mutableStateOf(false) }
@@ -75,60 +72,57 @@ internal fun FluxClockWidget(
     var editing by remember { mutableStateOf(false) }
     val smooth = spring<Float>(dampingRatio = 0.82f, stiffness = 300f)
 
+    LaunchedEffect(FluxState.size) {
+        prefs.edit().putInt("size", FluxState.size).apply()
+        height.animateTo(Sizes[FluxState.size], smooth)
+    }
     BackHandler(framed || menu || editing) { framed = false; menu = false; editing = false }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val maxW = (maxWidth - 36.dp).value
-        val shownW = if (width.value < 0f) maxW else width.value.coerceAtMost(maxW)
-        val carded = framed || homeEditing
-        fun save(w: Float, h: Float) = prefs.edit().putFloat("w", w).putFloat("h", h).putInt("size", FluxState.size).apply()
+    Box(Modifier.fillMaxSize()) {
         if (framed || menu) Box(Modifier.fillMaxSize().pointerInput(Unit) {
             detectTapGestures { framed = false; menu = false }
         })
         Box(
-            Modifier.padding(horizontal = 18.dp).offset(x = x.dp, y = y.dp)
-                .size(shownW.dp, height.value.dp)
-                .pointerInput(homeEditing) {
-                    if (!homeEditing) detectTapGestures(onLongPress = { framed = true; menu = true })
-                }
-                .pointerInput(carded, maxW) {
-                    if (carded) detectDragGestures(
+            Modifier.padding(horizontal = 18.dp).offset(x = x.dp, y = y.dp).fillMaxWidth().height(height.value.dp)
+                .pointerInput(Unit) { detectTapGestures(onLongPress = { framed = true; menu = true }) }
+                .pointerInput(framed) {
+                    if (framed) detectDragGestures(
                         onDragStart = { menu = false },
                         onDragEnd = { prefs.edit().putFloat("x", x).putFloat("y", y).apply() }
                     ) { change, d ->
                         change.consume()
-                        val w = if (width.value < 0f) maxW else width.value
-                        x = (x + d.x / density).coerceIn(0f, (maxW - w).coerceAtLeast(0f))
+                        x = (x + d.x / density).coerceIn(-120f, 120f)
                         y = (y + d.y / density).coerceIn(30f, 420f)
                     }
                 }
         ) {
-            // Frosted card behind the clock, only while it can be edited.
-            if (carded) LauncherGlass(
-                Modifier.fillMaxSize(), RoundedCornerShape(24.dp), Color(0x33FFFFFF), stroked = true,
-            )
-            BoxWithConstraints(
-                Modifier.fillMaxSize().padding(if (carded) 8.dp else 0.dp).then(modifier), Alignment.Center,
-            ) { content(maxWidth, maxHeight) }
-            if (carded) ResizeFrame(
-                0.dp, 0.dp, shownW.dp, height.value.dp, 24.dp,
-                onDrag = { fw, fh ->
-                    menu = false
-                    // 4dp steps: free sizing without re-rendering the clock bitmap on every pixel.
-                    val w = (kotlin.math.round(fw.value / 4f) * 4f).coerceIn(120f, maxW)
-                    val h = (kotlin.math.round(fh.value / 4f) * 4f).coerceIn(Sizes.first(), Sizes.last())
-                    scope.launch {
-                        if (width.value < 0f) width.snapTo(maxW)
-                        x = x.coerceAtMost((maxW - w).coerceAtLeast(0f))
-                        launch { width.animateTo(w, smooth) }
-                        height.animateTo(h, smooth)
+            BoxWithConstraints(Modifier.fillMaxSize().then(modifier), Alignment.Center) {
+                content(maxWidth, maxHeight)
+            }
+            if (framed) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawRoundRect(Color.White.copy(alpha = 0.55f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(26.dp.toPx()),
+                        style = Stroke(2.dp.toPx()))
+                }
+                // Resize handle: follows the finger, then springs to the nearest size.
+                Canvas(Modifier.align(Alignment.BottomEnd).size(44.dp).pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = { menu = false },
+                        onDragEnd = {
+                            val i = Sizes.indices.minBy { kotlin.math.abs(Sizes[it] - height.value) }
+                            FluxState.size = i
+                            scope.launch { height.animateTo(Sizes[i], smooth) }
+                        }
+                    ) { change, d ->
+                        change.consume()
+                        scope.launch { height.snapTo((height.value + d.y / density).coerceIn(Sizes.first(), Sizes.last())) }
                     }
-                },
-                onEnd = {
-                    val w = width.targetValue
-                    save(w, height.targetValue)
-                },
-            )
+                }) {
+                    drawArc(Color.White, 0f, 90f, false, Offset.Zero, Size(size.width * 0.9f, size.height * 0.9f),
+                        style = Stroke(5.dp.toPx(), cap = StrokeCap.Round))
+                }
+            }
         }
         if (menu) Column(
             Modifier.align(Alignment.TopEnd).padding(end = 28.dp)
@@ -137,11 +131,7 @@ internal fun FluxClockWidget(
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Sizes.indices.forEach { i ->
-                    Box(Modifier.size(36.dp).clickable {
-                        FluxState.size = i
-                        save(-1f, Sizes[i])
-                        scope.launch { width.snapTo(-1f); height.animateTo(Sizes[i], smooth) }
-                    }, Alignment.Center) {
+                    Box(Modifier.size(36.dp).clickable { FluxState.size = i }, Alignment.Center) {
                         Box(Modifier.size(20.dp, (8 + i * 4).dp).border(1.5.dp,
                             if (FluxState.size == i) Color(0xFF4DA3FF) else Color.White, RoundedCornerShape(3.dp)))
                     }

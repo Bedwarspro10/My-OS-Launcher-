@@ -13,7 +13,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import androidx.core.graphics.PathParser
-import com.android.launcher.R
+import com.coloros.lockscreen.R
 
 /**
  * Applies the exact ColorOS 17 `ux_icon_mask_hyperelliptical` SVG path

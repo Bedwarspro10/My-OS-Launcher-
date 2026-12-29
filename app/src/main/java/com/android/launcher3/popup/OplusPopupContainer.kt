@@ -18,7 +18,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
-import com.android.launcher.R
+import com.coloros.lockscreen.R
 import com.android.launcher3.anim.ColorOSInterpolators
 import com.android.launcher3.model.LauncherAppItem
 import com.android.launcher3.util.ViewSpringAnimationHelper

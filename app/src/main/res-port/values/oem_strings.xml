@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copied from the OEM res/ (night values for coui colors). -->
+<resources>
+    <string name="theme_edit_cancel">Cancel</string>
+    <string name="theme_edit_apply">Apply</string>
+    <string name="lock_style">Lock screen</string>
+    <string name="change_wallpaper">Wallpaper</string>
+    <string name="wallpaper_effect">Effects</string>
+    <string name="wallpaper_depth">Depth</string>
+    <string name="kgd_style_clock_and_color">Clock &amp; color</string>
+    <string name="kgd_style_color_texture">Texture</string>
+    <string name="kgd_style_color_contrast">Contrast</string>
+    <string name="kgd_style_information_none">None</string>
+</resources>

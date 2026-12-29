@@ -17,7 +17,7 @@ import android.widget.PopupMenu
 import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.android.launcher.R
+import com.coloros.lockscreen.R
 import com.android.launcher3.OplusBubbleTextView
 import com.android.launcher3.PhoneDeviceProfile
 import com.android.launcher3.anim.ColorOSInterpolators

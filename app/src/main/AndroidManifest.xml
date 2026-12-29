@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Standard Android permissions kept from ColorOS 17 AndroidManifest.xml -->
+    <!-- Standard Android launcher permissions -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
@@ -20,22 +20,25 @@
         android:label="@string/app_name"
         android:largeHeap="true"
         android:resizeableActivity="true"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/LauncherTheme">
+        android:theme="@style/Theme.ColorOSLockScreen">
 
-        <!-- Main Home Screen (from resources/AndroidManifest.xml) -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="subject_segment" />
+
+        <!-- Primary ColorOS 17 Glass UI Launcher & Custom Lock Screen (from Color-os-glass-test-main) -->
         <activity
-            android:name="com.android.launcher.Launcher"
+            android:name="com.coloros.lockscreen.MainActivity"
             android:clearTaskOnLaunch="true"
             android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
-            android:enabled="true"
             android:exported="true"
             android:launchMode="singleTask"
-            android:resumeWhilePausing="true"
             android:screenOrientation="portrait"
             android:stateNotNeeded="true"
-            android:taskAffinity=""
-            android:windowSoftInputMode="adjustPan">
+            android:theme="@style/Theme.ColorOSLockScreen"
+            android:windowSoftInputMode="adjustNothing">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
@@ -45,7 +48,16 @@
             </intent-filter>
         </activity>
 
-        <!-- Launcher Settings Activities (ported from ColorOS 17 AndroidManifest.xml) -->
+        <!-- Secondary View-based ColorOS 17 Launcher fallback -->
+        <activity
+            android:name="com.android.launcher.Launcher"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:theme="@style/LauncherTheme"
+            android:windowSoftInputMode="adjustPan" />
+
+        <!-- Launcher Settings Activities -->
         <activity
             android:name="com.android.launcher.settings.LauncherSettingsActivity"
             android:exported="true"
@@ -60,64 +72,29 @@
         <activity
             android:name="com.android.launcher.settings.LauncherModeSettingActivity"
             android:exported="false"
-            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
-            <intent-filter>
-                <action android:name="com.android.launcher.action.LAUNCHER_MODE_SETTINGS" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
-
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />
         <activity
             android:name="com.android.launcher.settings.LauncherIconFallenSettingActivity"
             android:exported="false"
-            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
-            <intent-filter>
-                <action android:name="com.android.launcher.action.LAUNCHER_ICON_FALLEN" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
-
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />
         <activity
             android:name="com.android.launcher.settings.LauncherQsbSettingsActivity"
             android:exported="false"
-            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
-            <intent-filter>
-                <action android:name="com.android.launcher.action.LAUNCHER_QSB_SETTINGS" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
-
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />
         <activity
             android:name="com.android.launcher.settings.LauncherDockExpandSettingActivity"
             android:exported="false"
-            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
-            <intent-filter>
-                <action android:name="com.android.launcher.action.LAUNCHER_DOCK_EXPAND" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
-
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />
         <activity
             android:name="com.android.launcher.settings.LauncherStartUpSpeedSettingActivity"
             android:exported="false"
-            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
-            <intent-filter>
-                <action android:name="com.android.launcher.action.LAUNCHER_START_UP_SPEED" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
-
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />
         <activity
             android:name="com.android.launcher.settings.LauncherDockBottomSearchSettingsActivity"
             android:exported="false"
-            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
-            <intent-filter>
-                <action android:name="com.android.launcher.action.LAUNCHER_DOCK_BOTTOM_SEARCH_SETTINGS" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
+            android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />
 
-        <!-- Recents / Overview (non-privileged fallback UI) -->
+        <!-- Recents / Overview shell -->
         <activity
             android:name="com.android.quickstep.RecentsActivity"
             android:exported="false"

@@ -10,7 +10,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.android.launcher.R
+import com.coloros.lockscreen.R
 import com.android.launcher.views.PressFeedbackButton
 import com.android.launcher3.effects.WorkspaceTransitionEffect
 import com.android.launcher3.util.ViewSpringAnimationHelper

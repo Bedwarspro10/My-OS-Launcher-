@@ -1,0 +1,975 @@
+package com.coloros.lockscreen.ui
+
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.asImageBitmap
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.coloros.lockscreen.R
+import com.coloros.lockscreen.ui.posteffect.LocalBlurredWallpaper
+import com.coloros.lockscreen.ui.posteffect.rememberBlurredWallpaper
+import com.coloros.lockscreen.ui.posteffect.OemLauncherMaterialSurface
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.paint
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+
+// All numbers are dp on the 359 x 784 screen of the reference recording (1078 x 2354 px).
+private const val DESIGN_W = 359f
+private const val DESIGN_H = 784f
+
+private data class SimApp(val label: String, val icon: Int, val group: String)
+
+private val Phone = SimApp("Phone", R.drawable.app_phone, "Communication")
+private val Messages = SimApp("Messages", R.drawable.app_messages, "Communication")
+private val OSee = SimApp("OSee", R.drawable.app_osee, "Tools")
+private val Weather = SimApp("Weather", R.drawable.app_weather, "Tools")
+private val Settings = SimApp("Settings", R.drawable.app_settings, "Tools")
+private val Gallery = SimApp("Photos", R.drawable.app_gallery, "Media")
+private val Calculator = SimApp("Calculator", R.drawable.app_calculator, "Tools")
+
+private val AllApps = listOf(Phone, Messages, OSee, Weather, Settings, Gallery, Calculator)
+
+/** Kept outside composition so choices survive lock / unlock. */
+private object HomePrefs {
+    var columns by mutableIntStateOf(4)
+    var hideNames by mutableStateOf(false)
+    var removed by mutableStateOf(setOf<String>())
+    var resumeEdit = false // return to edit mode after Wallpapers & style
+}
+
+private enum class Panel { NONE, WIDGETS, LAYOUT, SETTINGS }
+private data class Popup(val app: SimApp, val bounds: Rect, val inDrawer: Boolean, val backdrop: Bitmap?)
+
+private val Ink = Color(0xFF111111)
+private val Red = Color(0xFFE5484D)
+private val Accent = Color(0xFF0A7CFF)
+private val EditGreen = Color(0x664FA184)
+private val SheetBg = Color(0xFFEDEDEF)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun HomeScreen(
+    onLockAgain: () -> Unit,
+    clockText: String = "",
+    clockModifier: Modifier = Modifier,
+    onClockPositioned: (Rect) -> Unit = {},
+    onClockDigitBounds: (Map<String, Rect>) -> Unit = {},
+    initialPage: Int = 0,
+    onPageChanged: (Int) -> Unit = {},
+    clockContent: @Composable (width: Dp, height: Dp) -> Unit = { _, _ -> },
+    clockSettings: ClockSettings = ClockSettings(),
+    onClockSettings: (ClockSettings) -> Unit = {},
+    wallpaper: Bitmap? = null,   // picked or effected Home wallpaper; null keeps the stock one
+    onWallpaperStyle: () -> Unit = {},
+    icons: IconSettings = IconSettings(),
+) {
+    val density = LocalDensity.current
+    // Ignore the system font size, as the reference layout is fixed.
+    CompositionLocalProvider(LocalDensity provides Density(density.density, 1f)) {
+        BoxWithConstraints(Modifier.fillMaxSize().testTag("home_screen")) {
+            val u = maxWidth.value / DESIGN_W
+            val v = maxHeight.value / DESIGN_H
+            val screenH = maxHeight
+            val scope = rememberCoroutineScope()
+            val drawer = remember { Animatable(0f) }
+            val pager = rememberPagerState(initialPage = initialPage, pageCount = { 2 })
+            // Recompose only when the drawer appears or disappears, not on every drag frame.
+            val drawerShown by remember { derivedStateOf { drawer.value > 0f } }
+            LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { onPageChanged(it) } }
+            var edit by remember { mutableStateOf(HomePrefs.resumeEdit) }
+            LaunchedEffect(Unit) { HomePrefs.resumeEdit = false }
+            var panel by remember { mutableStateOf(Panel.NONE) }
+            var popup by remember { mutableStateOf<Popup?>(null) }
+            val hostView = androidx.compose.ui.platform.LocalView.current
+            var selected by remember { mutableStateOf(setOf<String>()) }
+            LaunchedEffect(edit) { if (!edit) selected = emptySet() }
+
+            val focus = LocalFocusManager.current
+            fun closeDrawer() {
+                focus.clearFocus()
+                scope.launch { drawer.animateTo(0f, spring(dampingRatio = 1f, stiffness = 380f)) }
+            }
+
+            BackHandler(enabled = popup != null || panel != Panel.NONE || edit || drawerShown) {
+                when {
+                    popup != null -> popup = null
+                    panel != Panel.NONE -> panel = Panel.NONE
+                    edit -> edit = false
+                    else -> closeDrawer()
+                }
+            }
+
+            val blurAmount by animateFloatAsState(if (popup != null || isFolderOpen) 1f else 0f, tween(220), label = "popupBlur")
+            val editAmount by animateFloatAsState(if (edit) 1f else 0f, tween(300), label = "edit")
+
+            // Glass must sample the Home wallpaper, not the Lock wallpaper provided by the parent.
+            val homeBlur by rememberBlurredWallpaper(
+                resId = R.drawable.home_wallpaper,
+                widthPx = constraints.maxWidth,
+                heightPx = constraints.maxHeight,
+                bitmap = wallpaper,
+                retainOriginalForOem = true,
+            )
+            val backdrop = rememberLauncherBackdrop(homeBlur)
+            val metrics = OplusMetrics(maxWidth, maxHeight)
+            val openPopup: (Int, Rect) -> Unit = { icon, r ->
+                AllApps.firstOrNull { it.icon == icon }?.let { popup = Popup(it, r, false, capturePopupBackdrop(hostView)) }
+            }
+
+            CompositionLocalProvider(LocalBlurredWallpaper provides backdrop, LocalIconSettings provides icons) {
+            Box(Modifier.fillMaxSize().blur((18f * blurAmount).dp)) {
+                Image(
+                    wallpaper?.let { BitmapPainter(it.asImageBitmap()) } ?: painterResource(R.drawable.home_wallpaper),
+                    null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop
+                )
+                Image(
+                    // A custom wallpaper reuses the already blurred backdrop instead of a live blur.
+                    wallpaper?.let { BitmapPainter((backdrop?.bitmap ?: it).asImageBitmap()) }
+                        ?: painterResource(R.drawable.home_wallpaper_blur), null,
+                    Modifier.fillMaxSize().graphicsLayer {
+                        alpha = maxOf(drawer.value, editAmount, blurAmount)
+                    },
+                    contentScale = ContentScale.Crop
+                )
+
+                // ---------------- Workspace ----------------
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = (drawer.value * 2f).coerceIn(0f, 1f)
+                            alpha = 1f - p
+                            scaleX = 1f - 0.04f * p
+                            scaleY = 1f - 0.04f * p
+                        }
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onLongPress = { edit = true },
+                                onDoubleTap = { if (!edit) onLockAgain() }
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            val travel = size.height * 0.5f
+                            val tracker = VelocityTracker()
+                            val fling = 800.dp.toPx()
+                            // Own the finger position so fast drags never lose deltas.
+                            var target = 0f
+                            fun settle() {
+                                if (edit) return
+                                val vy = tracker.calculateVelocity().y
+                                val open = if (kotlin.math.abs(vy) > fling) vy < 0f else target > 0.2f
+                                scope.launch {
+                                    drawer.animateTo(
+                                        if (open) 1f else 0f,
+                                        spring(dampingRatio = 1f, stiffness = 380f),
+                                        initialVelocity = -vy / travel
+                                    )
+                                }
+                            }
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    tracker.resetTracking()
+                                    target = drawer.value
+                                },
+                                onDragEnd = { settle() },
+                                onDragCancel = { closeDrawer() }
+                            ) { change, dy ->
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                if (!edit) {
+                                    target = (target - dy / travel).coerceIn(0f, 1f)
+                                    val value = target
+                                    scope.launch { drawer.snapTo(value) }
+                                }
+                            }
+                        }
+                ) {
+                    HorizontalPager(
+                        state = pager,
+                        // Edit mode: move the grid below the top buttons.
+                        modifier = Modifier.fillMaxSize().graphicsLayer { translationY = editAmount * 32.dp.toPx() }
+                    ) { page ->
+                        Box(Modifier.fillMaxSize()) {
+                            OplusWorkspacePage(
+                                page, metrics, !HomePrefs.hideNames, openPopup,
+                                widget = { if (!edit) FluxClockWidget(clockSettings, onClockSettings, clockModifier, clockContent) },
+                                editing = edit, selected = selected, removed = HomePrefs.removed,
+                                onToggle = { selected = if (it in selected) selected - it else selected + it }
+                            )
+                        }
+                    }
+
+                    OplusBottomArea(metrics, pager.currentPage, pager.pageCount, !edit, openPopup)
+                }
+
+                // ---------------- Edit mode ----------------
+                if (edit) EditChrome(u, v, onDone = { edit = false }, onPanel = { panel = it },
+                    count = selected.size, onCancel = { selected = emptySet() },
+                    onRemove = { HomePrefs.removed += selected; selected = emptySet() },
+                    onWallpaperStyle = { HomePrefs.resumeEdit = true; onWallpaperStyle() })
+
+                // ---------------- App drawer ----------------
+                if (drawerShown) {
+                    AppDrawer(
+                        u = u, v = v,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                alpha = ((drawer.value - 0.3f) / 0.7f).coerceIn(0f, 1f)
+                                translationY = (1f - drawer.value) * screenH.toPx() * 0.18f
+                            }
+                            .pointerInput(Unit) {
+                                var total = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = { total = 0f },
+                                    onDragEnd = { if (total > 60.dp.toPx()) closeDrawer() }
+                                ) { _, dy -> total += dy }
+                            },
+                        onLongClick = { app, r -> popup = Popup(app, r, true, capturePopupBackdrop(hostView)) }
+                    )
+                }
+            }
+
+            FolderLayer()
+
+            // ---------------- Long-press menu ----------------
+            popup?.let { PopupLayer(it, u) { popup = null } }
+
+            // ---------------- Panels ----------------
+            when (panel) {
+                Panel.WIDGETS -> WidgetsPanel(u, v) { panel = Panel.NONE }
+                Panel.LAYOUT -> LayoutPanel(u, v) { panel = Panel.NONE }
+                Panel.SETTINGS -> HomeSettings(u) { panel = Panel.NONE }
+                Panel.NONE -> Unit
+            }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ pieces
+
+@Composable
+private fun Label(
+    text: String,
+    size: Float,
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+    weight: Int = 500,
+    align: TextAlign = TextAlign.Start,
+    lines: Int = 1
+) {
+    Text(
+        text, modifier, color = color, fontSize = size.sp, fontFamily = rememberColorOSFont(weight),
+        textAlign = align, maxLines = lines, overflow = TextOverflow.Ellipsis,
+        lineHeight = (size * 1.25f).sp, style = ColorOSTextStyle
+    )
+}
+
+/** One 83dp-wide cell: 55dp icon, label centred 39dp below the icon centre. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AppIcon(
+    app: SimApp,
+    u: Float,
+    modifier: Modifier = Modifier,
+    cell: Float = 83f,
+    iconSize: Float = 55f,
+    showName: Boolean = true,
+    badge: Boolean = false,
+    onLongClick: (Rect) -> Unit = {},
+    checked: Boolean = false,
+    onClick: () -> Unit = {}
+) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    Column(modifier.width(cell.dp * u), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box {
+            Image(
+                painterResource(app.icon), app.label,
+                Modifier
+                    .size(iconSize.dp * u)
+                    .oemOutwardPressFeedback()
+                    .onGloballyPositioned { bounds = it.boundsInRoot() }
+                    .clip(RoundedCornerShape(percent = 26))
+                    // Outside edit mode a tap opens nothing.
+                    .combinedClickable(onClick = onClick, onLongClick = { onLongClick(bounds) })
+            )
+            if (badge) Box(
+                Modifier.align(Alignment.TopEnd).offset(3.dp * u, (-3).dp * u)
+                    .size(16.dp * u).clip(CircleShape).background(if (checked) Accent else Color(0xCCB9BEC0)),
+                contentAlignment = Alignment.Center
+            ) { if (checked) Label("✓", 10f * u, weight = 800) }
+        }
+        if (showName) Label(
+            app.label, 12f * u,
+            Modifier.padding(top = 4.dp * u, start = 2.dp * u, end = 2.dp * u),
+            align = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun AppGrid(
+    apps: List<SimApp>,
+    u: Float,
+    columns: Int,
+    modifier: Modifier = Modifier,
+    hideNames: Boolean = false,
+    badge: Boolean = false,
+    selected: Set<String> = emptySet(),
+    onClick: (SimApp) -> Unit = {},
+    onLongClick: (SimApp, Rect) -> Unit
+) {
+    val cell = (DESIGN_W - 27f) / columns
+    Column(modifier.padding(horizontal = 13.5.dp * u)) {
+        apps.chunked(columns).forEach { row ->
+            Row(Modifier.height(99.dp * u)) {
+                row.forEach { app ->
+                    AppIcon(
+                        app, u, cell = cell, iconSize = if (columns == 5) 49f else 55f,
+                        showName = !hideNames, badge = badge,
+                        checked = app.label in selected, onClick = { onClick(app) },
+                        onLongClick = { onLongClick(app, it) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClockWidget(
+    u: Float,
+    v: Float,
+    time: String,
+    clockModifier: Modifier,
+    onPositioned: (Rect) -> Unit,
+    onDigitBounds: (Map<String, Rect>) -> Unit,
+) {
+    val date = remember(time) { SimpleDateFormat("MMM d EEE", Locale.getDefault()).format(Date()) }
+    Label(
+        "$date  ☀ 2°", 15f * u, Modifier.fillMaxWidth().offset(y = 100.dp * v),
+        color = Color.White.copy(alpha = 0.8f), weight = 600, align = TextAlign.Center
+    )
+    val assets = LocalContext.current.assets
+    val face = remember { Typeface.createFromAsset(assets, "fonts/OPPODigit08.ttf") }
+    Canvas(
+        Modifier
+            .offset(55.dp * u, 131.dp * v)
+            .size(250.dp * u, 180.dp * v)
+            .onGloballyPositioned { coordinates ->
+                onPositioned(coordinates.boundsInRoot())
+                if (time.length >= 5) {
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = 200f }
+                    val complete = Path().also { paint.getTextPath(time, 0, time.length, 0f, 0f, it) }
+                    val sourceBounds = RectF().also { complete.computeBounds(it, true) }
+                    if (!sourceBounds.isEmpty) {
+                        val transform = Matrix().apply {
+                            setRectToRect(
+                                sourceBounds,
+                                RectF(0f, 0f, coordinates.size.width.toFloat(), coordinates.size.height.toFloat()),
+                                Matrix.ScaleToFit.FILL,
+                            )
+                        }
+                        val indices = listOf(
+                            0 to OemTimeDigitStaggerPlan.HOUR_TENS,
+                            1 to OemTimeDigitStaggerPlan.HOUR_ONES,
+                            2 to OemTimeDigitStaggerPlan.TIME_SYMBOL,
+                            3 to OemTimeDigitStaggerPlan.MINUTE_TENS,
+                            4 to OemTimeDigitStaggerPlan.MINUTE_ONES,
+                        )
+                        val digitBounds = linkedMapOf<String, Rect>()
+                        indices.forEach { (index, key) ->
+                            val prefixWidth = if (index == 0) 0f else paint.measureText(time, 0, index)
+                            val glyph = Path().also {
+                                paint.getTextPath(time, index, index + 1, prefixWidth, 0f, it)
+                                it.transform(transform)
+                            }
+                            val glyphBounds = RectF().also { glyph.computeBounds(it, true) }
+                            if (!glyphBounds.isEmpty) {
+                                val topLeft = coordinates.localToRoot(Offset(glyphBounds.left, glyphBounds.top))
+                                val bottomRight = coordinates.localToRoot(Offset(glyphBounds.right, glyphBounds.bottom))
+                                digitBounds[key] = Rect(topLeft, bottomRight)
+                            }
+                        }
+                        onDigitBounds(digitBounds)
+                    }
+                }
+            }
+            .then(clockModifier)
+            .testTag("home_clock")
+    ) {
+        if (time.isEmpty()) return@Canvas
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = 200f }
+        val path = Path()
+        paint.getTextPath(time, 0, time.length, 0f, 0f, path)
+        val src = RectF()
+        path.computeBounds(src, true)
+        // Stretch the glyph outlines to the exact tall box seen in the reference.
+        path.transform(Matrix().apply {
+            setRectToRect(src, RectF(0f, 0f, size.width, size.height), Matrix.ScaleToFit.FILL)
+        })
+        drawIntoCanvas {
+            paint.style = Paint.Style.FILL
+            paint.color = android.graphics.Color.argb(90, 225, 255, 240)
+            it.nativeCanvas.drawPath(path, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.2.dp.toPx()
+            paint.color = android.graphics.Color.argb(175, 255, 255, 255)
+            it.nativeCanvas.drawPath(path, paint)
+        }
+    }
+}
+
+@Composable
+private fun WeatherWidget(u: Float, v: Float) {
+    Box(
+        Modifier
+            .offset(19.dp * u, 345.dp * v)
+            .size(156.dp * u, 143.dp * u)
+            .clip(RoundedCornerShape(22.dp * u))
+            .background(Brush.verticalGradient(listOf(Color(0xFF20234F), Color(0xFF5C5383), Color(0xFFB28A9E))))
+            .padding(14.dp * u)
+    ) {
+        Column {
+            Label("📍 Karaj", 12f * u, weight = 700)
+            Label("2°", 36f * u, weight = 600)
+        }
+        Column(Modifier.align(Alignment.BottomStart)) {
+            Label("Sunny", 12f * u, weight = 700)
+            Label("-3° / 4°", 12f * u, weight = 600)
+        }
+        Label("☀", 18f * u, Modifier.align(Alignment.TopEnd), color = Color(0xFFFFD84D))
+    }
+}
+
+@Composable
+private fun SuggestionsWidget(u: Float, v: Float, onLongClick: (SimApp, Rect) -> Unit) {
+    Box(
+        Modifier
+            .offset(184.dp * u, 345.dp * v)
+            .size(156.dp * u, 143.dp * u)
+            .clip(RoundedCornerShape(22.dp * u))
+            .background(Color.White.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp * u)) {
+            listOf(listOf(Phone, Messages), listOf(Gallery, OSee)).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp * u)) {
+                    row.forEach { app ->
+                        AppIcon(app, u, cell = 55f, showName = false, onLongClick = { onLongClick(app, it) })
+                    }
+                }
+            }
+        }
+    }
+    Label(
+        "Suggestions", 11f * u,
+        Modifier.offset(184.dp * u, 345.dp * v + 148.dp * u).width(156.dp * u),
+        align = TextAlign.Center
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AppDrawer(
+    u: Float,
+    v: Float,
+    modifier: Modifier,
+    onLongClick: (SimApp, Rect) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var categories by remember { mutableStateOf(false) }
+    val shown = AllApps.filter { it.label.contains(query.trim(), ignoreCase = true) }
+        .sortedBy { it.label.lowercase() }
+    val glass = Color.White.copy(alpha = 0.13f)
+
+    // How far the search row must rise to sit just above the keyboard (0 when hidden).
+    val ime = WindowInsets.ime
+    fun Density.imeShift(screenHeight: Int): Int {
+        val keyboard = ime.getBottom(this)
+        if (keyboard == 0) return 0
+        val wanted = screenHeight - keyboard - (47f * u).dp.roundToPx()
+        return (wanted - (721f * v).dp.roundToPx()).coerceAtMost(0)
+    }
+    var rootHeight by remember { mutableIntStateOf(0) }
+    val liftWithKeyboard = Modifier.offset { IntOffset(0, imeShift(rootHeight)) }
+
+    Box(modifier.fillMaxSize().onSizeChanged { rootHeight = it.height }) {
+        // All / Categories: 130 x 31dp at (115, 50)
+        Row(
+            Modifier.offset(115.dp * u, 50.dp * v).size(130.dp * u, 31.dp * u)
+                .clip(CircleShape).background(glass).padding(1.5.dp * u)
+        ) {
+            listOf("All" to false, "Categories" to true).forEach { (name, value) ->
+                val on = categories == value
+                Box(
+                    Modifier.fillMaxHeight().weight(if (value) 2f else 1f).clip(CircleShape)
+                        .background(if (on) Color.White.copy(alpha = 0.82f) else Color.Transparent)
+                        .oemOutwardPressFeedback()
+                        .clickable { categories = value },
+                    contentAlignment = Alignment.Center
+                ) { Label(name, 13f * u, color = if (on) Ink else Color.White, weight = 700) }
+            }
+        }
+        Label("⋮", 24f * u, Modifier.offset(316.dp * u, 50.dp * v), weight = 800)
+
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        val jump = rememberCoroutineScope()
+        CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
+        DrawerContent(
+            query, categories, list,
+            Modifier.fillMaxWidth().offset(y = 119.dp * v)
+                // Only the list shrinks for the keyboard; the header stays put.
+                .layout { measurable, constraints ->
+                    val h = ((585f * v).dp.roundToPx() + imeShift(rootHeight)).coerceAtLeast(0)
+                    val p = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                    layout(p.width, h) { p.place(0, 0) }
+                }
+                .clipToBounds()
+                .oemRubberBand()
+        ) { id, r -> AllApps.firstOrNull { it.icon == id }?.let { onLongClick(it, r) } }
+        }
+
+        // A-Z index rail
+        if (!categories && WindowInsets.ime.getBottom(LocalDensity.current) == 0) Column(
+            Modifier.offset(342.dp * u, 221.dp * v).width(17.dp * u),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ#".forEach {
+                Label(it.toString(), 12f * u, Modifier.height(14.dp * u).oemOutwardPressFeedback().clickable {
+                    val i = drawerApps.indexOfFirst { a -> a.label.first().uppercaseChar() >= it }
+                    if (i >= 0 && query.isEmpty()) jump.launch { list.animateScrollToItem(i / 4) }
+                },
+                    color = Color.White.copy(alpha = 0.55f), weight = 700)
+            }
+        }
+
+        // Search pill 276 x 39dp and round button
+        OemLauncherMaterialSurface(
+            presetKey = "t",
+            cornerRadius = 24.dp * u,
+            spotlight = false,
+            modifier = liftWithKeyboard.offset(16.dp * u, 721.dp * v).size(276.dp * u, 39.dp * u).oemOutwardPressFeedback(),
+        ) {
+            Box(
+                Modifier.fillMaxSize().padding(start = 40.dp * u),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (query.isEmpty()) Label("Search for an app", 14f * u, color = Color.White.copy(alpha = 0.6f))
+                BasicTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = (14f * u).sp,
+                        fontFamily = rememberColorOSFont(500)),
+                    cursorBrush = SolidColor(Color.White), modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        Canvas(liftWithKeyboard.offset(29.dp * u, 721.dp * v + 13.dp * u).size(13.dp * u)) {
+            val c = Color.White.copy(alpha = 0.6f)
+            val w = 1.6.dp.toPx()
+            drawCircle(c, size.width * 0.38f, Offset(size.width * 0.42f, size.height * 0.42f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+            drawLine(c, Offset(size.width * 0.7f, size.height * 0.7f), Offset(size.width, size.height), w)
+        }
+        OemLauncherMaterialSurface(
+            presetKey = "t",
+            cornerRadius = 20.dp * u,
+            spotlight = false,
+            modifier = liftWithKeyboard.offset(304.dp * u, 721.dp * v).size(39.dp * u).oemOutwardPressFeedback(),
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(20.dp * u).clip(CircleShape).background(
+                        Brush.sweepGradient(listOf(Color.Red, Color.Magenta, Color.Blue, Color.Cyan,
+                            Color.Green, Color.Yellow, Color.Red))
+                    )
+                )
+                Box(Modifier.size(8.dp * u).clip(CircleShape).background(Color(0xFF4A5058)))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PopupLayer(popup: Popup, u: Float, dismiss: () -> Unit) {
+    HomeLongPressPopupLayer(
+        appLabel = popup.app.label,
+        appIconRes = popup.app.icon,
+        bounds = popup.bounds,
+        inDrawer = popup.inDrawer,
+        backdropSnapshot = popup.backdrop,
+        scale = u,
+        onDismiss = dismiss,
+    )
+}
+
+private fun capturePopupBackdrop(view: android.view.View): Bitmap? {
+    val width = view.width
+    val height = view.height
+    if (width <= 0 || height <= 0) return null
+    return try {
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+            android.graphics.Canvas(bitmap).apply {
+                val save = save()
+                view.draw(this)
+                restoreToCount(save)
+            }
+        }
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+@Composable
+private fun Pill(text: String, u: Float, modifier: Modifier, bg: Color, fg: Color = Color.White, onClick: () -> Unit) {
+    Box(
+        modifier.height(30.dp * u).widthIn(min = 56.dp * u).oemOutwardPressFeedback().clip(CircleShape).background(bg).clickable { onClick() }
+            .padding(horizontal = 14.dp * u),
+        contentAlignment = Alignment.Center
+    ) { Label(text, 12f * u, color = fg, weight = 700) }
+}
+
+@Composable
+private fun EditChrome(u: Float, v: Float, onDone: () -> Unit, onPanel: (Panel) -> Unit,
+    count: Int, onCancel: () -> Unit, onRemove: () -> Unit, onWallpaperStyle: () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        HomeEditTopGlassButton(
+            text = if (count > 0) "Cancel" else "Group",
+            u = u,
+            modifier = Modifier.offset(19.dp * u, 46.dp * v),
+            onClick = { if (count > 0) onCancel() },
+        )
+        if (count > 0) Label("$count selected", 13f * u, Modifier.align(Alignment.TopCenter).offset(y = 38.dp * v), weight = 700)
+        HomeEditTopGlassButton(
+            text = "Done",
+            u = u,
+            modifier = Modifier.align(Alignment.TopEnd).offset((-19).dp * u, 46.dp * v),
+            onClick = onDone,
+        )
+        if (count > 0) {
+            Row(Modifier.align(Alignment.TopCenter).offset(y = 612.dp * v), horizontalArrangement = Arrangement.spacedBy(7.dp * u)) {
+                repeat(5) { Box(Modifier.size(40.dp * u, 62.dp * v).clip(RoundedCornerShape(8.dp * u))
+                    .background(Color.White.copy(alpha = 0.18f))
+                    .border(1.dp, if (it == 2) Color.White else Color.Transparent, RoundedCornerShape(8.dp * u))) }
+            }
+            Row(
+                Modifier.fillMaxWidth().offset(y = 694.dp * v),
+                horizontalArrangement = Arrangement.spacedBy(4.dp * u, Alignment.CenterHorizontally),
+            ) {
+                HomeEditBottomGlassAction("Create folder", "Create folder", u, onClick = {})
+                HomeEditBottomGlassAction("Delete", "Remove", u, onClick = onRemove)
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().offset(y = 682.dp * v),
+                horizontalArrangement = Arrangement.spacedBy(4.dp * u, Alignment.CenterHorizontally),
+            ) {
+                HomeEditBottomGlassAction("Widgets", "Widgets", u) { onPanel(Panel.WIDGETS) }
+                HomeEditBottomGlassAction("Wallpa-\npers & style", "Wallpa-\npers & style", u) { onWallpaperStyle() }
+                HomeEditBottomGlassAction("Layout", "Layout", u) { onPanel(Panel.LAYOUT) }
+                HomeEditBottomGlassAction("Home screen\nsettings", "Home screen settings", u) { onPanel(Panel.SETTINGS) }
+            }
+        }
+    }
+}
+
+/** Swallows touches so nothing underneath a sheet reacts. */
+private fun Modifier.blockTouches() = pointerInput(Unit) { detectTapGestures { } }
+
+@Composable
+private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
+    var tab by remember { mutableIntStateOf(1) }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(top = 93.dp * v)
+            .clip(RoundedCornerShape(topStart = 30.dp * u, topEnd = 30.dp * u))
+            .paint(painterResource(R.drawable.home_wallpaper_blur), sizeToIntrinsics = false, contentScale = ContentScale.Crop)
+            .background(SheetBg.copy(alpha = 0.82f))
+            .blockTouches()
+            .padding(horizontal = 14.dp * u)
+    ) {
+        Box(Modifier.fillMaxWidth().padding(vertical = 14.dp * u)) {
+            Pill("Close", u, Modifier.align(Alignment.CenterStart), Color.White, Ink, close)
+            Label("Widgets", 15f * u, Modifier.align(Alignment.Center), color = Ink, weight = 700)
+            Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp * u)) {
+                listOf("▤", "⌕").forEach {
+                    Box(Modifier.size(28.dp * u).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                        Label(it, 15f * u, color = Ink, weight = 700)
+                    }
+                }
+            }
+        }
+        val names = listOf("Suggestions", "Selected device", "Flux Clock", "Daily weather")
+        fun add(name: String) { if (name == "Flux Clock") { FluxState.removed = false; close() } }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp * u)) {
+            listOf("All", "Featured").forEachIndexed { i, name ->
+                Pill(name, u, Modifier.weight(1f), if (tab == i) Color.White else Color(0xFFE2E2E5), Ink) { tab = i }
+            }
+        }
+        val scroll = rememberScrollState()
+        LaunchedEffect(tab) { scroll.scrollTo(0) }
+        if (tab == 0) {
+            // All: A to Z list with an index rail.
+            val sorted = names.sorted()
+            val jump = rememberCoroutineScope()
+            val step = with(LocalDensity.current) { (78.dp * u).toPx() }
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(end = 18.dp * u, top = 10.dp * u)) {
+                    sorted.forEach { name ->
+                        Column(Modifier.fillMaxWidth().height(78.dp * u).clickable { add(name) }) {
+                            Label(name.take(1), 10f * u, Modifier.height(20.dp * u), color = Color(0xFF8A8A8F), weight = 700)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(38.dp * u).clip(RoundedCornerShape(11.dp * u)).background(Color.White))
+                                Column(Modifier.padding(start = 12.dp * u)) {
+                                    Label(name, 13f * u, color = Ink, weight = 700)
+                                    Label("1 widget", 10f * u, color = Color(0xFF7A7A80))
+                                }
+                            }
+                        }
+                    }
+                }
+                Column(Modifier.align(Alignment.CenterEnd), horizontalAlignment = Alignment.CenterHorizontally) {
+                    "ABCDEFGHIJKLMNOPQRSTUVWXYZ#".forEach { c ->
+                        Label(c.toString(), 10f * u, Modifier.height(13.dp * u).clickable {
+                            val i = sorted.indexOfFirst { it.first().uppercaseChar() >= c }
+                            if (i >= 0) jump.launch { scroll.animateScrollTo((i * step).roundToInt()) }
+                        }, color = Color(0xFF8A8A8F), weight = 700)
+                    }
+                }
+            }
+        } else Column(
+            Modifier.verticalScroll(scroll).padding(vertical = 14.dp * u),
+            verticalArrangement = Arrangement.spacedBy(10.dp * u)
+        ) {
+            names.forEach { name ->
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.fillMaxWidth().height(118.dp * u).oemOutwardPressFeedback().clip(RoundedCornerShape(22.dp * u)).background(Color.White)
+                        .clickable { add(name) })
+                    Label(name, 10f * u, Modifier.padding(top = 6.dp * u), color = Color(0xFF666666))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Toggle(on: Boolean, u: Float, onChange: (Boolean) -> Unit) {
+    val p by animateFloatAsState(if (on) 1f else 0f, tween(200), label = "toggle")
+    Box(
+        Modifier.size(34.dp * u, 19.dp * u).clip(CircleShape)
+            .background(if (on) Accent else Color(0xFFCFCFD4))
+            .oemOutwardPressFeedback().clickable { onChange(!on) }.padding(2.dp * u)
+    ) {
+        Box(Modifier.offset(x = 15.dp * u * p).size(15.dp * u).clip(CircleShape).background(Color.White))
+    }
+}
+
+@Composable
+private fun LayoutPanel(u: Float, v: Float, close: () -> Unit) {
+    var columns by remember { mutableIntStateOf(HomePrefs.columns) }
+    var hide by remember { mutableStateOf(HomePrefs.hideNames) }
+    Box(Modifier.fillMaxSize().blockTouches()) {
+        Image(painterResource(R.drawable.home_wallpaper_blur), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Pill("Cancel", u, Modifier.offset(19.dp * u, 46.dp * v), EditGreen, onClick = close)
+        Label("Layout", 13f * u, Modifier.align(Alignment.TopCenter).offset(y = 38.dp * v), weight = 700)
+        Pill("Apply", u, Modifier.align(Alignment.TopEnd).offset((-19).dp * u, 46.dp * v), EditGreen) {
+            HomePrefs.columns = columns
+            HomePrefs.hideNames = hide
+            close()
+        }
+        AppGrid(AllApps, u, columns, Modifier.offset(y = 92.dp * v), hideNames = hide) { _, _ -> }
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 28.dp * u, topEnd = 28.dp * u))
+                .background(Color(0x99E8E8EA)).padding(18.dp * u)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp * u)) {
+                listOf(4, 5).forEach { n ->
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(14.dp * u)).background(Color(0x22000000))
+                            .border(1.5.dp, if (columns == n) Accent else Color.Transparent, RoundedCornerShape(14.dp * u))
+                            .oemOutwardPressFeedback().clickable { columns = n }.padding(vertical = 14.dp * u),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Label("$n columns", 11f * u, color = Ink, weight = 600)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp * u, bottom = 14.dp * u), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Label("Hide icon names", 13f * u, color = Ink, weight = 700)
+                    Label("Your Home screen layout will change.", 11f * u, color = Color(0xFF555555))
+                }
+                Toggle(hide, u) { hide = it }
+            }
+        }
+    }
+}
+
+private data class Item(val title: String, val note: String = "", val value: String = "", val on: Boolean? = null)
+
+@Composable
+private fun HomeSettings(u: Float, back: () -> Unit) {
+    val groups = listOf(
+        "Layout" to listOf(
+            Item("Home screen", value = "With drawer"),
+            Item("Home screen layout", "Set Home screen app layouts.", "${HomePrefs.columns} Columns"),
+            Item("Lock layout", "Lock items on your Home screen to prevent them from being moved or deleted.", on = false),
+            Item("Icon autofill", on = true),
+            Item("Page indicator settings")
+        ),
+        "Gestures" to listOf(
+            Item("Icon pull-down gesture"),
+            Item("Swipe down on Home screen", value = "Notifications & Quick Settings"),
+            Item("Swipe right on Home screen", value = "Quick Glance"),
+            Item("Pinch out with 2 fingers on the Home screen to clear notification badges", on = true)
+        ),
+        "Effects" to listOf(
+            Item("App animation speed", "Adjust the speed of app startup and closing animations.", "Standard"),
+            Item("Transition animations"),
+            Item("Optimize widget appearance", on = true)
+        )
+    )
+    Column(Modifier.fillMaxSize().background(Color(0xFFF2F2F4)).blockTouches().statusBarsPadding()) {
+        Row(Modifier.padding(14.dp * u), verticalAlignment = Alignment.CenterVertically) {
+            // The page is flat grey, so keep the button from sampling the Home wallpaper behind it.
+            CompositionLocalProvider(LocalBlurredWallpaper provides null) {
+                OemToolbarBackGlassButton(
+                    onClick = back,
+                    size = 40.dp,
+                    isDarkMode = false,
+                    fallbackBackdropColor = Color.White,
+                )
+            }
+            Label("Home screen settings", 16f * u, Modifier.padding(start = 10.dp * u), color = Ink, weight = 700)
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp * u)) {
+            groups.forEach { (title, items) ->
+                Label(title, 11f * u, Modifier.padding(start = 14.dp * u, top = 12.dp * u, bottom = 6.dp * u), color = Color(0xFF8A8A8F))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp * u)).background(Color.White)) {
+                    items.forEach { item ->
+                        var on by remember { mutableStateOf(item.on == true) }
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 44.dp * u)
+                                .padding(horizontal = 14.dp * u, vertical = 9.dp * u),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Label(item.title, 12.5f * u, color = Ink, weight = 700, lines = 3)
+                                if (item.note.isNotEmpty()) Label(item.note, 10.5f * u, color = Color(0xFF7A7A80), lines = 3)
+                            }
+                            if (item.on != null) Toggle(on, u) { on = it }
+                            else Label(
+                                "${item.value}  ›", 10.5f * u, Modifier.widthIn(max = 120.dp * u),
+                                color = Color(0xFF8A8A8F), align = TextAlign.End, lines = 2
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(40.dp))
+        }
+    }
+}
+
+/** Home copy of the lock clock. Long-press and drag to move it; the position is saved. */
+@Composable
+private fun MovableHomeClock(modifier: Modifier, content: @Composable () -> Unit) {
+    val prefs = LocalContext.current.getSharedPreferences("home_clock", android.content.Context.MODE_PRIVATE)
+    var position by remember { mutableStateOf(Offset(prefs.getFloat("x", 0f), prefs.getFloat("y", 0f))) }
+    fun save() = prefs.edit().putFloat("x", position.x).putFloat("y", position.y).apply()
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val maxX = constraints.maxWidth / 2f
+        val maxY = constraints.maxHeight * 0.65f
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 60.dp)
+                .offset { IntOffset(position.x.roundToInt(), position.y.roundToInt()) }
+                .pointerInput(maxX, maxY) {
+                    detectDragGesturesAfterLongPress(onDragEnd = { save() }, onDragCancel = { save() }) { change, drag ->
+                        change.consume()
+                        position = Offset(
+                            (position.x + drag.x).coerceIn(-maxX * 0.6f, maxX * 0.6f),
+                            (position.y + drag.y).coerceIn(-40f, maxY),
+                        )
+                    }
+                }
+                // Claim the press so the workspace does not also open its edit mode.
+                .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }
+                .then(modifier)
+                .testTag("home_clock")
+        ) { content() }
+    }
+}

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copied from the OEM res/ (night values for coui colors). -->
+<resources>
+    <color name="color_theme_edit_button">#33ffffff</color>
+    <color name="color_theme_edit_button_text">#e6ffffff</color>
+    <color name="color_theme_edit_preview_title">#ffffffe6</color>
+    <color name="coui_color_label_on_color">#ffffff</color>
+    <color name="coui_color_primary_blue">#1a8cff</color>
+    <color name="coui_color_card">#1affffff</color>
+    <color name="coui_color_background_elevated">#1e1e1e</color>
+    <color name="coui_color_divider">#33ffffff</color>
+    <color name="coui_color_fill_thin">#14ffffff</color>
+    <color name="coui_color_label_primary">#e6ffffff</color>
+    <color name="coui_panel_bar_view_color">#33000000</color>
+    <color name="kgd_style_clock_edit_stroke_color">#4cffffff</color>
+    <color name="kgd_style_high_sat_color_blue">#4d8ef0</color>
+    <color name="kgd_style_high_sat_color_blue_green">#41cc9e</color>
+    <color name="kgd_style_high_sat_color_green">#59b262</color>
+    <color name="kgd_style_high_sat_color_light_blue">#4db1f0</color>
+    <color name="kgd_style_high_sat_color_light_blue_green">#2ccadb</color>
+    <color name="kgd_style_high_sat_color_light_green">#b7d63c</color>
+    <color name="kgd_style_high_sat_color_light_purple">#a67efc</color>
+    <color name="kgd_style_high_sat_color_light_red">#f078aa</color>
+    <color name="kgd_style_high_sat_color_orange">#f0994d</color>
+    <color name="kgd_style_high_sat_color_purple">#ae4df0</color>
+    <color name="kgd_style_high_sat_color_silver_grey">#a3b4cc</color>
+    <color name="kgd_style_high_sat_color_yellow">#f0bf4d</color>
+    <color name="kgd_style_universal_color_blue">#ccecff</color>
+    <color name="kgd_style_universal_color_green">#c1f1e1</color>
+    <color name="kgd_style_universal_color_light_blue">#cce0ff</color>
+    <color name="kgd_style_universal_color_light_green">#caf8fd</color>
+    <color name="kgd_style_universal_color_light_orange">#fff0cc</color>
+    <color name="kgd_style_universal_color_light_purple">#ebccff</color>
+    <color name="kgd_style_universal_color_light_yellow">#ffe4cc</color>
+    <color name="kgd_style_universal_color_orange">#f5ffcc</color>
+    <color name="kgd_style_universal_color_purple">#d1ccff</color>
+    <color name="kgd_style_universal_color_yellow">#ffcfcc</color>
+</resources>

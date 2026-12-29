@@ -255,22 +255,20 @@ internal fun FolderLayer() {
                     .clip(RoundedCornerShape(30.dp)) // Exact dimen: folder_content_background_radius = 30dp
                     .clickable(remember { MutableInteractionSource() }, null) {},
             ) {
-                // Full-area frosted blur backdrop covering all 4 sides of the folder
-                val blurBmp = LocalBlurredWallpaper.current
-                if (blurBmp != null) {
-                    Image(
-                        bitmap = blurBmp.bitmap.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().blur(28.dp), // OplusBlurProperties raw 120 scaled for Compose
-                    )
+                // Feature 3 (expanded folder): Original OEM folder glass/blur surface
+                val expandedProfile = when {
+                    folder.spanX >= 2 && folder.spanY >= 2 -> com.android.launcher3.glass.OemLauncherGlassSurfaceView.Profile.FOLDER_BIG
+                    folder.spanX >= 2 -> com.android.launcher3.glass.OemLauncherGlassSurfaceView.Profile.FOLDER_2X1
+                    folder.spanY >= 2 -> com.android.launcher3.glass.OemLauncherGlassSurfaceView.Profile.FOLDER_1X2
+                    else -> com.android.launcher3.glass.OemLauncherGlassSurfaceView.Profile.FOLDER_SMALL
                 }
-                LauncherGlass(
-                    Modifier.fillMaxSize(),
-                    RoundedCornerShape(30.dp),
-                    tint = Color.White.copy(alpha = 0.24f),
-                    stroked = true,
-                ) {
+                com.android.launcher3.glass.OemGlassSurface(
+                    profile = expandedProfile,
+                    cornerRadius = 30.dp,
+                    blurProgress = alphaAnim.value.coerceIn(0f, 1f),
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(Modifier.fillMaxSize()) {
                     HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
                         Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 16.dp)) {
                     pages.getOrElse(page) { emptyList() }.chunked(3).forEachIndexed { rIdx, row ->
@@ -844,20 +842,23 @@ private fun WorkspaceItem(
             }
         }
         if (cell.folder) {
-            val folderShape = RoundedCornerShape(if (single) 16.dp else 24.dp)
+            // Feature 3 (closed folder icons): exact OEM folder glass/blur profile per span
+            val folderProfile = when {
+                cell.spanX >= 2 && cell.spanY >= 2 -> com.android.launcher3.glass.OemLauncherGlassSurfaceView.Profile.FOLDER_BIG
+                cell.spanX >= 2 -> com.android.launcher3.glass.OemLauncherGlassSurfaceView.Profile.FOLDER_2X1
+                cell.spanY >= 2 -> com.android.launcher3.glass.OemLauncherGlassSurfaceView.Profile.FOLDER_1X2
+                else -> com.android.launcher3.glass.OemLauncherGlassSurfaceView.Profile.FOLDER_SMALL
+            }
+            val corner = if (single) 16.dp else 30.dp
+            val folderShape = RoundedCornerShape(corner)
             Box(touch.clip(folderShape)) {
-                val blurBmp = LocalBlurredWallpaper.current
-                if (blurBmp != null) {
-                    Image(
-                        bitmap = blurBmp.bitmap.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().blur(20.dp),
-                    )
-                }
-                LauncherGlass(Modifier.fillMaxSize(), folderShape, OplusHome.FolderTint.copy(alpha = 0.28f), stroked = true) {
-                    FolderTiles(cell.apps, w, h, cell.spanX, cell.spanY)
-                }
+                com.android.launcher3.glass.OemGlassSurface(
+                    profile = folderProfile,
+                    cornerRadius = corner,
+                    blurProgress = 1f,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                FolderTiles(cell.apps, w, h, cell.spanX, cell.spanY)
             }
         } else {
             Box(touch) { IconTile(cell.apps.first(), w, h) }

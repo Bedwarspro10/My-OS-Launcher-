@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -35,6 +36,7 @@ import com.android.launcher3.anim.ColorOSInterpolators
 import com.android.launcher3.anim.ColorOSSpringForce
 import com.android.launcher3.effects.WorkspaceTransitionEffect
 import com.android.launcher3.folder.FlexibleFolderIcon
+import com.android.launcher3.glass.OemLauncherGlassSurfaceView
 import com.android.launcher3.folder.FolderTransitionController
 import com.android.launcher3.model.AppCategory
 import com.android.launcher3.model.LauncherAppItem
@@ -507,16 +509,34 @@ class Launcher : AppCompatActivity() {
     }
 
     private fun openFolderOverlay(folder: FlexibleFolderIcon) {
-        val container = LinearLayout(this).apply {
+        // This launcher stores ordinary folders as 1x1 workspace items, so the expanded
+        // surface keeps the OEM SMALL_FOLDER scene (effect type 2). The content radius comes
+        // from launcher_folder_content_background.xml (30dp). The Oplus service is replaced
+        // by the app-side wallpaper glass surface on this non-Oplus device.
+        val folderGlass = OemLauncherGlassSurfaceView(
+            this,
+            profile = OemLauncherGlassSurfaceView.Profile.FOLDER_SMALL
+        ).apply {
+            setCornerRadiusDp(30f)
+            // Snapshot the workspace before the dialog is attached, then apply the folder scene.
+            refreshBackdropFrom(rootContainer)
+        }
+        val container = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            addView(
+                folderGlass,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             val pad = (20f * density).toInt()
             setPadding(pad, pad, pad, pad)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 28f * density
-                setColor(Color.parseColor("#E620242A"))
-            }
         }
         val title = TextView(this).apply {
             text = folder.folderTitle
@@ -526,8 +546,15 @@ class Launcher : AppCompatActivity() {
             setPadding(0, 0, 0, (16f * density).toInt())
         }
         val grid = GridLayout(this).apply { columnCount = 3 }
+        container.minimumWidth = (300f * density).toInt()
         val dialog = AlertDialog.Builder(this).setView(container).create()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            dialog.window?.setLayout(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
 
         folder.items.forEach { app ->
             val icon = OplusBubbleTextView(this).apply {
@@ -542,8 +569,12 @@ class Launcher : AppCompatActivity() {
                 height = (96f * density).toInt()
             })
         }
-        container.addView(title)
-        container.addView(grid)
+        content.addView(title)
+        content.addView(grid)
+        container.addView(
+            content,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        )
         dialog.show()
 
         container.scaleX = 0.85f

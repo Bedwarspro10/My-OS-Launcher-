@@ -2,7 +2,6 @@ package com.android.launcher3.folder
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -16,6 +15,7 @@ import android.widget.TextView
 import com.android.launcher3.anim.SpringAnimationBuilder
 import com.android.launcher3.model.LauncherAppItem
 import com.android.launcher3.util.ViewSpringAnimationHelper
+import com.android.launcher3.glass.OemLauncherGlassSurfaceView
 import android.util.FloatProperty
 
 /**
@@ -24,7 +24,7 @@ import android.util.FloatProperty
  * Exact physics values extracted from decompiled ColorOS 17 source:
  * - `FolderExtImplV2.java:538-539`: stiffness = `299.6188f`, dampingRatio = `0.8636f`
  * - `OplusFolderAnimationManager.java`: move spring `mp.l(0.0f, 0.4f)`, alpha spring `mp.l(0.0f, 0.3f)`
- * - Non-blur translucent rounded surface (per user rule: skip glass/blur).
+ * - Small-folder OEM glass profile is routed through OemLauncherGlassSurfaceView.
  */
 class FlexibleFolderIcon @JvmOverloads constructor(
     context: Context,
@@ -47,20 +47,20 @@ class FlexibleFolderIcon @JvmOverloads constructor(
 
     private val previewContainer = FrameLayout(context).apply {
         val size = (56f * density).toInt()
-        val radius = 16f * density
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(Color.parseColor("#4DFFFFFF"))
-        }
-        val pad = (6f * density).toInt()
-        setPadding(pad, pad, pad, pad)
+        // OEM small-folder scene: effect type 2 / scene "small_folder". The view uses the
+        // source's folder blend colours and its individual stroke/inner-shadow profile.
+        addView(
+            OemLauncherGlassSurfaceView(context, profile = OemLauncherGlassSurfaceView.Profile.FOLDER_SMALL),
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
         layoutParams = LayoutParams(size, size)
     }
 
     private val previewGrid = GridLayout(context).apply {
         columnCount = 2
         rowCount = 2
+        val pad = (6f * density).toInt()
+        setPadding(pad, pad, pad, pad)
     }
 
     private val labelView = TextView(context).apply {

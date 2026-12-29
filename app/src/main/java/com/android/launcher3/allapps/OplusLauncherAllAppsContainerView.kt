@@ -9,6 +9,7 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.animation.ValueAnimator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -23,6 +24,7 @@ import com.android.launcher3.PhoneDeviceProfile
 import com.android.launcher3.anim.ColorOSInterpolators
 import com.android.launcher3.model.AppCategory
 import com.android.launcher3.model.LauncherAppItem
+import com.android.launcher3.glass.OemLauncherGlassSurfaceView
 import com.android.launcher3.util.ViewSpringAnimationHelper
 
 /**
@@ -48,6 +50,8 @@ class OplusLauncherAllAppsContainerView @JvmOverloads constructor(
     private var rows: List<DrawerRow> = emptyList()
     private var showCategoriesMode = false
     private var searchQuery: String = ""
+    private lateinit var searchGlassSurface: OemLauncherGlassSurfaceView
+    private lateinit var colorFilterGlassSurface: OemLauncherGlassSurfaceView
 
     var onAppClick: ((LauncherAppItem) -> Unit)? = null
     var onAppLongClick: ((LauncherAppItem, OplusBubbleTextView) -> Unit)? = null
@@ -200,39 +204,64 @@ class OplusLauncherAllAppsContainerView @JvmOverloads constructor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val searchPill = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 26f * density
-                setColor(Color.parseColor("#33FFFFFF"))
+        // The OEM search glass is a HighlightStrokeSearchBgView. Its AllAppsBlurUtils profile
+        // uses 150px * progress, MIRROR tile mode, then LUMINOSITY + COLOR_DODGE colour filters.
+        // This app-owned view samples a downsampled wallpaper blur because the OEM background
+        // RenderEffect bridge is a private Oplus API on the target firmware.
+        val searchPill = FrameLayout(context).apply {
+            background = null
+            searchGlassSurface = OemLauncherGlassSurfaceView(context, profile = OemLauncherGlassSurfaceView.Profile.APP_SEARCH).apply {
+                setBlurProgress(0f)
             }
-            val ph = (16f * density).toInt()
-            setPadding(ph, 0, ph, 0)
-            val searchIcon = ImageView(context).apply {
-                setImageResource(R.drawable.ic_search_black_24)
-                setColorFilter(Color.parseColor("#CCFFFFFF"))
-                layoutParams = LinearLayout.LayoutParams((20f * density).toInt(), (20f * density).toInt()).apply {
-                    marginEnd = (10f * density).toInt()
-                }
-            }
-            addView(searchIcon)
             addView(
-                searchInput,
-                LinearLayout.LayoutParams(0, (52f * density).toInt(), 1f)
+                searchGlassSurface,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             )
-        }
-        val colorFilterBtn = ImageView(context).apply {
-            setImageResource(R.drawable.ic_main_btn_color_filter)
-            val p = (12f * density).toInt()
-            setPadding(p, p, p, p)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#33FFFFFF"))
+            val searchContent = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val ph = (16f * density).toInt()
+                setPadding(ph, 0, ph, 0)
+                val searchIcon = ImageView(context).apply {
+                    setImageResource(R.drawable.ic_search_black_24)
+                    setColorFilter(Color.parseColor("#CCFFFFFF"))
+                    layoutParams = LinearLayout.LayoutParams((20f * density).toInt(), (20f * density).toInt()).apply {
+                        marginEnd = (10f * density).toInt()
+                    }
+                }
+                addView(searchIcon)
+                addView(
+                    searchInput,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                )
             }
+            addView(searchContent, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        // The collapsed OEM colour-filter main button uses its own 50px content blur path and
+        // a 52dp container. The app-side surface retains the source circular geometry and the
+        // search material colours while leaving the icon and click target crisp.
+        val colorFilterBtn = FrameLayout(context).apply {
+            // OEM outer hit area is 52dp; the actual glass disc is 40dp (20dp radius).
+            colorFilterGlassSurface = OemLauncherGlassSurfaceView(context, profile = OemLauncherGlassSurfaceView.Profile.COLOR_FILTER_MAIN).apply {
+                setCornerRadiusDp(20f)
+                setBlurProgress(0f)
+            }
+            addView(
+                colorFilterGlassSurface,
+                FrameLayout.LayoutParams((40f * density).toInt(), (40f * density).toInt(), Gravity.CENTER)
+            )
+            val icon = ImageView(context).apply {
+                setImageResource(R.drawable.ic_main_btn_color_filter)
+                val p = (8f * density).toInt()
+                setPadding(p, p, p, p)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            addView(
+                icon,
+                FrameLayout.LayoutParams((40f * density).toInt(), (40f * density).toInt(), Gravity.CENTER)
+            )
             setOnClickListener {
-                // Toggle between All and Categories as quick filter shortcut
+                // Keep this project's existing All/Categories shortcut behaviour.
                 showCategoriesMode = !showCategoriesMode
                 updateTabStyles()
                 rebuildRows()
@@ -308,7 +337,17 @@ class OplusLauncherAllAppsContainerView @JvmOverloads constructor(
     }
 
     fun showDrawer() {
+        // Capture the current home/workspace frame while this drawer is still GONE. The OEM
+        // background blur samples the live launcher surface behind the search controls.
+        val backdropHost = parent as? View
+        if (backdropHost != null) {
+            searchGlassSurface.refreshBackdropFrom(backdropHost, colorFilterGlassSurface)
+        } else {
+            searchGlassSurface.refreshBackdrop()
+            colorFilterGlassSurface.refreshBackdrop()
+        }
         visibility = VISIBLE
+        animateGlassProgress(1f)
         translationY = height.toFloat().coerceAtLeast(1000f) * 0.2f
         alpha = 0f
         animate()
@@ -320,6 +359,7 @@ class OplusLauncherAllAppsContainerView @JvmOverloads constructor(
     }
 
     fun hideDrawer() {
+        animateGlassProgress(0f)
         animate()
             .alpha(0f)
             .setDuration(180L)
@@ -335,6 +375,19 @@ class OplusLauncherAllAppsContainerView @JvmOverloads constructor(
                 onCloseRequested?.invoke()
             }
             .start()
+    }
+
+    private fun animateGlassProgress(target: Float) {
+        val start = if (target > 0f) 0f else 1f
+        ValueAnimator.ofFloat(start, target).apply {
+            duration = 220L
+            addUpdateListener { animator ->
+                val value = animator.animatedValue as Float
+                searchGlassSurface.setBlurProgress(value)
+                colorFilterGlassSurface.setBlurProgress(value)
+            }
+            start()
+        }
     }
 
     private fun updateTabStyles() {

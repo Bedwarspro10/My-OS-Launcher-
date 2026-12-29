@@ -1153,25 +1153,30 @@ private fun AppDrawer(
             }
         }
 
-        // Translucent Search Pill (NO rectangle blur!) with exact OEM search icon
+        // Feature 1: Original ColorOS 17 OEM glass effect on the app drawer search bar
+        // Profile.APP_SEARCH: 150px max MIRROR blur + LUMINOSITY (#1AFFFFFF) + COLOR_DODGE (#1A646464)
         Box(
             liftWithKeyboard.offset(16.dp * u, 721.dp * v).size(276.dp * u, 40.dp * u)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.22f))
-                .border(0.75.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                .clip(RoundedCornerShape(26.dp * u))
                 .oemOutwardPressFeedback(),
             contentAlignment = Alignment.CenterStart,
         ) {
+            com.android.launcher3.glass.OemGlassSurface(
+                profile = com.android.launcher3.glass.OemLauncherGlassSurfaceView.Profile.APP_SEARCH,
+                cornerRadius = 26.dp * u,
+                blurProgress = 1f,
+                modifier = Modifier.fillMaxSize(),
+            )
             Row(Modifier.fillMaxSize().padding(horizontal = 14.dp * u), verticalAlignment = Alignment.CenterVertically) {
                 Image(
                     painter = painterResource(R.drawable.oem_search_icon),
                     contentDescription = "Search",
-                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White.copy(alpha = 0.78f)),
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White.copy(alpha = 0.85f)),
                     modifier = Modifier.size(18.dp * u),
                 )
                 Spacer(Modifier.width(10.dp * u))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) Label("Search for an app", 14f * u, color = Color.White.copy(alpha = 0.70f))
+                    if (query.isEmpty()) Label("Search for an app", 14f * u, color = Color.White.copy(alpha = 0.72f))
                     BasicTextField(
                         value = query, onValueChange = { query = it }, singleLine = true,
                         textStyle = TextStyle(color = Color.White, fontSize = (14f * u).sp,
@@ -1182,7 +1187,8 @@ private fun AppDrawer(
             }
         }
 
-        // Circular translucent rainbow RGB color filter button morphing into Clear X (`ColorFilterAnimManager.java`)
+        // Feature 2: Original ColorOS 17 OEM glass effect on the app drawer colour-filter button
+        // Profile.COLOR_FILTER_MAIN: 40dp glass disc (20dp radius) morphing into Clear X (`ColorFilterAnimManager.java`)
         val cfIconScale by animateFloatAsState(
             targetValue = if (colorFilterOpen) 0.8f else 1.0f,
             animationSpec = spring(dampingRatio = 1f, stiffness = OemTracedAnimations.stiffnessForResponse(0.3f)),
@@ -1206,8 +1212,6 @@ private fun AppDrawer(
         Box(
             liftWithKeyboard.offset(304.dp * u, 721.dp * v).size(40.dp * u)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = if (colorFilterOpen || selectedColorIdx >= 0) 0.34f else 0.22f))
-                .border(0.75.dp, Color.White.copy(alpha = 0.30f), CircleShape)
                 .oemOutwardPressFeedback()
                 .clickable {
                     if (colorFilterOpen) {
@@ -1219,6 +1223,12 @@ private fun AppDrawer(
                 },
             contentAlignment = Alignment.Center,
         ) {
+            com.android.launcher3.glass.OemGlassSurface(
+                profile = com.android.launcher3.glass.OemLauncherGlassSurfaceView.Profile.COLOR_FILTER_MAIN,
+                cornerRadius = 20.dp * u,
+                blurProgress = 1f,
+                modifier = Modifier.fillMaxSize(),
+            )
             Image(
                 painter = painterResource(R.drawable.ic_main_btn_color_filter),
                 contentDescription = "Color filter",

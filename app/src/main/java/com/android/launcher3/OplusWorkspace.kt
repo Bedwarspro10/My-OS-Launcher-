@@ -51,6 +51,18 @@ class OplusWorkspace @JvmOverloads constructor(
         }
     var currentPage: Int = 0
         private set
+    val totalPages: Int
+        get() = pageCount
+
+    var isEditMode: Boolean = false
+        set(value) {
+            field = value
+            if (!value) selectedKeys.clear()
+            refreshEditBadges()
+            onSelectionChanged?.invoke(selectedKeys.size)
+        }
+    val selectedKeys: MutableSet<String> = mutableSetOf()
+    var onSelectionChanged: ((count: Int) -> Unit)? = null
 
     var onAppClick: ((LauncherAppItem) -> Unit)? = null
     var onAppLongClick: ((LauncherAppItem, OplusBubbleTextView) -> Unit)? = null
@@ -125,7 +137,19 @@ class OplusWorkspace @JvmOverloads constructor(
                     is LauncherAppItem -> {
                         val icon = OplusBubbleTextView(context).apply {
                             bind(entry)
-                            setOnClickListener { onAppClick?.invoke(entry) }
+                            this.isEditMode = this@OplusWorkspace.isEditMode
+                            this.isItemSelected = entry.uniqueKey in selectedKeys
+                            setOnClickListener {
+                                if (this@OplusWorkspace.isEditMode) {
+                                    if (!selectedKeys.add(entry.uniqueKey)) {
+                                        selectedKeys.remove(entry.uniqueKey)
+                                    }
+                                    this.isItemSelected = entry.uniqueKey in selectedKeys
+                                    onSelectionChanged?.invoke(selectedKeys.size)
+                                } else {
+                                    onAppClick?.invoke(entry)
+                                }
+                            }
                             setOnLongClickListener {
                                 onAppLongClick?.invoke(entry, this)
                                 true
@@ -139,6 +163,23 @@ class OplusWorkspace @JvmOverloads constructor(
                 grid,
                 LinearLayout.LayoutParams(pageWidth, LinearLayout.LayoutParams.MATCH_PARENT)
             )
+        }
+    }
+
+    fun clearSelection() {
+        selectedKeys.clear()
+        refreshEditBadges()
+        onSelectionChanged?.invoke(0)
+    }
+
+    private fun refreshEditBadges() {
+        for (p in 0 until pagesContainer.childCount) {
+            val grid = pagesContainer.getChildAt(p) as? GridLayout ?: continue
+            for (c in 0 until grid.childCount) {
+                val bubble = grid.getChildAt(c) as? OplusBubbleTextView ?: continue
+                bubble.isEditMode = isEditMode
+                bubble.isItemSelected = bubble.item?.uniqueKey in selectedKeys
+            }
         }
     }
 

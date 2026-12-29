@@ -18,14 +18,20 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
-import com.android.launcher3.PhoneDeviceProfile
+import com.android.launcher.R
 import com.android.launcher3.anim.ColorOSInterpolators
 import com.android.launcher3.model.LauncherAppItem
 import com.android.launcher3.util.ViewSpringAnimationHelper
 
 /**
- * Kotlin port of ColorOS 17 smartphone long-press popup menu matching `oplus_deep_shortcut.xml`.
- * Supports standard Android deep shortcuts via `LauncherApps` (works on any Android OEM).
+ * Upgraded Kotlin port of ColorOS 17 smartphone long-press popup menu
+ * using exact dimens & real vector icons extracted from the decompiled zip:
+ * - `deep_shortcut_icon_text_width = 232dp`
+ * - `deep_shortcut_icon_text_item_height = 48.8dp`
+ * - `deep_shortcut_icon_size = 24dp`
+ * - `popup_padding_start = 16dp`, `color_popup_padding_end = 16dp`, `deep_shortcut_drawable_padding = 12dp`
+ * - Real icons: `launcher_system_shortcut_ic_remove`, `launcher_system_shortcut_ic_uninstall`,
+ *   `ic_oplus_task_shortcut_app_info`, `launcher_system_shortcut_ic_app_edit`, `launcher_system_shortcut_ic_more`
  */
 class OplusPopupContainer(
     private val context: Context,
@@ -38,22 +44,22 @@ class OplusPopupContainer(
     private val itemPressSpring = ViewSpringAnimationHelper.SpringType(bounce = 0.0f, response = 0.2f)
 
     fun show(anchor: View) {
+        val cardWidth = (232f * density).toInt()
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            minimumWidth = (210f * density).toInt()
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 22f * density
-                setColor(Color.parseColor("#F222252B")) // Non-blur solid ColorOS dark card
+                cornerRadius = 24f * density
+                setColor(Color.parseColor("#F5F6F8FA")) // Non-blur ColorOS light popup surface
             }
-            val pv = (6f * density).toInt()
+            val pv = (8f * density).toInt()
             setPadding(0, pv, 0, pv)
-            elevation = 16f * density
+            elevation = 20f * density
         }
 
         val popup = PopupWindow(
             card,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
+            cardWidth,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             true
         ).apply {
@@ -61,60 +67,74 @@ class OplusPopupContainer(
             isOutsideTouchable = true
         }
 
-        // Real Android deep shortcuts (if this app is default home or permitted)
+        val primaryText = Color.parseColor("#E6000000")
+        val dangerColor = Color.parseColor("#FFE53935")
+
+        if (onRemoveFromHome != null) {
+            card.addView(
+                createActionRow("Remove", R.drawable.launcher_system_shortcut_ic_remove, primaryText, primaryText) {
+                    popup.dismiss()
+                    onRemoveFromHome.invoke()
+                }
+            )
+        }
+        card.addView(
+            createActionRow("App info", R.drawable.ic_oplus_task_shortcut_app_info, primaryText, primaryText) {
+                popup.dismiss()
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${item.packageName}")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            }
+        )
+        card.addView(
+            createActionRow("Uninstall", R.drawable.launcher_system_shortcut_ic_uninstall, dangerColor, dangerColor) {
+                popup.dismiss()
+                context.startActivity(
+                    Intent(Intent.ACTION_DELETE).apply {
+                        data = Uri.parse("package:${item.packageName}")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+            }
+        )
+        card.addView(
+            createActionRow("More features", R.drawable.launcher_system_shortcut_ic_more, primaryText, primaryText) {
+                popup.dismiss()
+                onOpenSettings()
+            }
+        )
+
         val shortcuts = loadDeepShortcuts(item.packageName)
-        shortcuts.take(4).forEachIndexed { idx, shortcut ->
-            card.addView(createShortcutRow(shortcut, popup))
-            if (idx < shortcuts.lastIndex || true) {
-                card.addView(createDivider())
+        if (shortcuts.isNotEmpty()) {
+            card.addView(createDivider())
+            shortcuts.take(4).forEach { shortcut ->
+                card.addView(createShortcutRow(shortcut, popup, primaryText))
             }
         }
 
-        // Standard ColorOS smartphone system shortcuts (`oplusSystemShortcutHeightDp` proportions)
-        card.addView(createActionRow("App info") {
-            popup.dismiss()
-            context.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:${item.packageName}")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            )
-        })
-        if (onRemoveFromHome != null) {
-            card.addView(createDivider())
-            card.addView(createActionRow("Remove from Home") {
-                popup.dismiss()
-                onRemoveFromHome.invoke()
-            })
-        }
-        card.addView(createDivider())
-        card.addView(createActionRow("Uninstall", Color.parseColor("#FFFF6961")) {
-            popup.dismiss()
-            context.startActivity(
-                Intent(Intent.ACTION_DELETE).apply {
-                    data = Uri.parse("package:${item.packageName}")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            )
-        })
-        card.addView(createDivider())
-        card.addView(createActionRow("Home settings") {
-            popup.dismiss()
-            onOpenSettings()
-        })
-
-        // Position near anchor icon
+        // Measure card so it sits neatly above the icon without clipping off screen
+        card.measure(
+            View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
         val loc = IntArray(2)
         anchor.getLocationOnScreen(loc)
-        val x = loc[0].coerceAtLeast((12f * density).toInt())
-        val y = (loc[1] - (12f * density).toInt()).coerceAtLeast((48f * density).toInt())
+        val screenW = context.resources.displayMetrics.widthPixels
+        val marginH = (12f * density).toInt()
+        val x = loc[0].coerceIn(marginH, (screenW - cardWidth - marginH).coerceAtLeast(marginH))
+        val desiredY = loc[1] - card.measuredHeight - (8f * density).toInt()
+        val y = if (desiredY > (48f * density).toInt()) desiredY else loc[1] + anchor.height + (8f * density).toInt()
+
         popup.showAtLocation(anchor, Gravity.TOP or Gravity.START, x, y)
 
-        // Animate entrance with ColorOS EXAGGERATED_EASE curve
-        card.scaleX = 0.85f
-        card.scaleY = 0.85f
+        card.pivotX = (loc[0] + anchor.width / 2f - x).coerceIn(0f, cardWidth.toFloat())
+        card.pivotY = if (desiredY > (48f * density).toInt()) card.measuredHeight.toFloat() else 0f
+        card.scaleX = 0.82f
+        card.scaleY = 0.82f
         card.alpha = 0f
-        card.pivotY = card.height.toFloat()
         card.animate()
             .scaleX(1f)
             .scaleY(1f)
@@ -124,22 +144,27 @@ class OplusPopupContainer(
             .start()
     }
 
-    private fun createShortcutRow(shortcut: ShortcutInfo, popup: PopupWindow): LinearLayout {
+    private fun createShortcutRow(
+        shortcut: ShortcutInfo,
+        popup: PopupWindow,
+        textColor: Int
+    ): LinearLayout {
         val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = ((PhoneDeviceProfile.SYSTEM_SHORTCUT_HEIGHT_DP - 12f) * density).toInt()
-            val ph = (16f * density).toInt()
-            val pv = (10f * density).toInt()
-            setPadding(ph, pv, ph, pv)
+            minimumHeight = (48.8f * density).toInt()
+            setPadding(
+                (16f * density).toInt(),
+                (10f * density).toInt(),
+                (16f * density).toInt(),
+                (10f * density).toInt()
+            )
             isClickable = true
             isFocusable = true
             setOnClickListener {
                 popup.dismiss()
-                runCatching {
-                    launcherApps?.startShortcut(shortcut, null, null)
-                }
+                runCatching { launcherApps?.startShortcut(shortcut, null, null) }
             }
         }
         val icon = ImageView(context).apply {
@@ -147,6 +172,12 @@ class OplusPopupContainer(
             layoutParams = LinearLayout.LayoutParams(size, size).apply {
                 marginEnd = (12f * density).toInt()
             }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#140A84FF"))
+            }
+            val p = (3f * density).toInt()
+            setPadding(p, p, p, p)
             val d = runCatching {
                 launcherApps?.getShortcutIconDrawable(shortcut, context.resources.displayMetrics.densityDpi)
             }.getOrNull()
@@ -154,8 +185,8 @@ class OplusPopupContainer(
         }
         val label = TextView(context).apply {
             text = shortcut.shortLabel ?: shortcut.longLabel ?: shortcut.id
-            textSize = 14f
-            setTextColor(Color.WHITE)
+            textSize = 15f
+            setTextColor(textColor)
             maxLines = 1
         }
         row.addView(icon)
@@ -165,22 +196,37 @@ class OplusPopupContainer(
 
     private fun createActionRow(
         title: String,
-        textColor: Int = Color.WHITE,
+        iconRes: Int,
+        textColor: Int,
+        iconTint: Int,
         onClick: () -> Unit
     ): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = (46f * density).toInt()
-        val ph = (18f * density).toInt()
-        val pv = (10f * density).toInt()
-        setPadding(ph, pv, ph, pv)
+        minimumHeight = (48.8f * density).toInt()
+        setPadding(
+            (16f * density).toInt(),
+            (10f * density).toInt(),
+            (16f * density).toInt(),
+            (10f * density).toInt()
+        )
         isClickable = true
         isFocusable = true
-        addView(TextView(context).apply {
+        val icon = ImageView(context).apply {
+            val size = (24f * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                marginEnd = (12f * density).toInt()
+            }
+            setImageResource(iconRes)
+            setColorFilter(iconTint)
+        }
+        val label = TextView(context).apply {
             text = title
-            textSize = 14f
+            textSize = 15f
             setTextColor(textColor)
-        })
+        }
+        addView(icon)
+        addView(label)
         setOnClickListener {
             springHelper.animateScale(this, 0.96f, itemPressSpring)
             onClick()
@@ -192,10 +238,12 @@ class OplusPopupContainer(
             ViewGroup.LayoutParams.MATCH_PARENT,
             1
         ).apply {
-            leftMargin = (18f * density).toInt()
-            rightMargin = (18f * density).toInt()
+            leftMargin = (16f * density).toInt()
+            rightMargin = (16f * density).toInt()
+            topMargin = (4f * density).toInt()
+            bottomMargin = (4f * density).toInt()
         }
-        setBackgroundColor(Color.parseColor("#1FFFFFFF"))
+        setBackgroundColor(Color.parseColor("#1A000000"))
     }
 
     private fun loadDeepShortcuts(packageName: String): List<ShortcutInfo> {

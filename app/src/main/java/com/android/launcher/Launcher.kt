@@ -5,10 +5,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -16,12 +14,15 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.android.launcher.pageindicators.OplusPageIndicator
+import com.android.launcher.pagepreview.PagePreviewListContainer
 import com.android.launcher.settings.LauncherSettingsActivity
 import com.android.launcher.togglebar.ToggleBarRootView
 import com.android.launcher.views.PressFeedbackButton
@@ -41,20 +42,17 @@ import com.android.launcher3.popup.OplusPopupContainer
 import com.android.launcher3.util.ViewSpringAnimationHelper
 import com.android.launcher3.widget.picker.OplusWidgetPickerSheet
 import com.oplus.quickstep.views.OplusClearAllPanelView
-import android.widget.Toast
 
 /**
- * Main ColorOS 17 Launcher activity translated to Kotlin.
- * Mirrors the exact view hierarchy of `res/layout/launcher.xml`:
- * - `OplusWorkspace`
- * - `OplusPageIndicator`
- * - `OplusHotseat`
- * - `OplusLauncherAllAppsContainerView` (`apps_view`)
- * - Toggle edit toolbar (`toggle_state_toolbar`)
- * - `OplusClearAllPanelView` (`oplus_clear_all_panel`)
- *
- * Glass/blur layers are replaced with normal translucent shapes while keeping exact
- * ColorOS 17 spring physics, curves, and placements.
+ * Main ColorOS 17 smartphone Launcher activity translated to Kotlin.
+ * Mirrors `res/layout/launcher.xml` hierarchy and exact decompiled metrics:
+ * - `OplusWorkspace` (4x6 phone profile, squircle-masked icons, 6 exact EffectAgent transitions)
+ * - `OplusPageIndicator` (pill capsule in edit mode)
+ * - `OplusHotseat` (dock with gesture bottom margin `26dp` + inset)
+ * - `ToggleStateToolbar` (left: `Group`/`Cancel`, center: `N selected`, right: `Done`)
+ * - `PagePreviewListContainer` (wireframe thumbnails with blue selected dots)
+ * - `ToggleBarRootView` (exact 4 items from `togglebar_bar_main.xml` + `Create folder` / `Remove`)
+ * - `OplusLauncherAllAppsContainerView` (`All`/`Categories`, divider, A-Z `#`, search + color filter)
  */
 class Launcher : AppCompatActivity() {
 
@@ -66,13 +64,18 @@ class Launcher : AppCompatActivity() {
     private lateinit var pageIndicator: OplusPageIndicator
     private lateinit var hotseat: OplusHotseat
     private lateinit var allAppsView: OplusLauncherAllAppsContainerView
-    private lateinit var editToolbar: LinearLayout
+    private lateinit var editToolbar: FrameLayout
+    private lateinit var editLeftBtn: PressFeedbackButton
+    private lateinit var editCountLabel: TextView
+    private lateinit var editDoneBtn: PressFeedbackButton
+    private lateinit var pagePreviewStrip: PagePreviewListContainer
     private lateinit var toggleBarRootView: ToggleBarRootView
     private lateinit var dropTargetBar: OplusDropTargetBar
     private lateinit var clearAllPanel: OplusClearAllPanelView
 
     private var installedApps: List<LauncherAppItem> = emptyList()
     private var isEditMode = false
+    private var statusBarTopPx = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,7 +92,9 @@ class Launcher : AppCompatActivity() {
     private fun setupEdgeToEdgeWallpaper() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        @Suppress("DEPRECATION")
         window.statusBarColor = Color.TRANSPARENT
+        @Suppress("DEPRECATION")
         window.navigationBarColor = Color.TRANSPARENT
     }
 
@@ -107,6 +112,7 @@ class Launcher : AppCompatActivity() {
             onSwipeUpDrawer = { allAppsView.showDrawer() }
             onSwipeDownNotify = { expandNotificationShade() }
             onLongPressEmpty = { toggleEditMode(true) }
+            onSelectionChanged = { count -> updateEditSelectionUI(count) }
         }
         rootContainer.addView(
             workspace,
@@ -114,8 +120,8 @@ class Launcher : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             ).apply {
-                topMargin = (36f * density).toInt()
-                bottomMargin = (132f * density).toInt()
+                topMargin = (PhoneDeviceProfile.WORKSPACE_PADDING_TOP_DP * density).toInt()
+                bottomMargin = (140f * density).toInt()
             }
         )
 
@@ -127,7 +133,9 @@ class Launcher : AppCompatActivity() {
                 (12f * density).toInt(),
                 (6f * density).toInt()
             )
-            setOnClickListener { allAppsView.showDrawer() }
+            setOnClickListener {
+                if (!isEditMode) allAppsView.showDrawer()
+            }
         }
         workspace.pageIndicator = pageIndicator
         rootContainer.addView(
@@ -137,11 +145,11 @@ class Launcher : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             ).apply {
-                bottomMargin = (104f * density).toInt()
+                bottomMargin = (114f * density).toInt()
             }
         )
 
-        // 3. OplusHotseat (Dock)
+        // 3. OplusHotseat (Dock — `oplusLayoutHotseatMarginBottomGestureDp = 26dp`)
         hotseat = OplusHotseat(this).apply {
             onAppClick = { launchApp(it) }
             onAppLongClick = { app, view -> showAppPopup(app, view) }
@@ -155,62 +163,75 @@ class Launcher : AppCompatActivity() {
             ).apply {
                 leftMargin = (16f * density).toInt()
                 rightMargin = (16f * density).toInt()
-                bottomMargin = (24f * density).toInt()
+                bottomMargin = (PhoneDeviceProfile.HOTSEAT_MARGIN_BOTTOM_GESTURE_DP * density).toInt()
             }
         )
 
-        // 4. Toggle Edit Toolbar (mirrors `toggle_state_toolbar` at marginTop 36dp in launcher.xml)
-        editToolbar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        // 4. ToggleStateToolbar (Exact ColorOS 17 edit-mode top bar: Group/Cancel | N selected | Done)
+        editToolbar = FrameLayout(this).apply {
             visibility = View.GONE
             setPadding(
                 (16f * density).toInt(),
-                (8f * density).toInt(),
+                0,
                 (16f * density).toInt(),
-                (8f * density).toInt()
+                0
             )
-            val settingsBtn = PressFeedbackButton(context).apply {
-                text = "Settings"
-                setTextColor(Color.WHITE)
-                textSize = 14f
-                drawableRadius = 20f * density
-                drawableColor = Color.parseColor("#4DFFFFFF")
-                val ph = (16f * density).toInt()
-                val pv = (8f * density).toInt()
-                setPadding(ph, pv, ph, pv)
-                setOnClickListener {
-                    startActivity(Intent(this@Launcher, LauncherSettingsActivity::class.java))
+        }
+        editLeftBtn = PressFeedbackButton(this).apply {
+            text = "Group"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            drawableRadius = 20f * density
+            drawableColor = Color.parseColor("#593A433C")
+            val ph = (18f * density).toInt()
+            val pv = (8f * density).toInt()
+            setPadding(ph, pv, ph, pv)
+            setOnClickListener {
+                if (workspace.selectedKeys.isNotEmpty()) {
+                    workspace.clearSelection()
+                } else {
+                    Toast.makeText(this@Launcher, "Tap icons to select and group", Toast.LENGTH_SHORT).show()
                 }
             }
-            val doneBtn = PressFeedbackButton(context).apply {
-                text = "Done"
-                setTextColor(Color.WHITE)
-                textSize = 14f
-                drawableRadius = 20f * density
-                drawableColor = Color.parseColor("#660A84FF")
-                val ph = (18f * density).toInt()
-                val pv = (8f * density).toInt()
-                setPadding(ph, pv, ph, pv)
-                setOnClickListener { toggleEditMode(false) }
-            }
-            addView(
-                settingsBtn,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { rightMargin = (10f * density).toInt() }
-            )
-            addView(doneBtn)
         }
+        editCountLabel = TextView(this).apply {
+            text = ""
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        editDoneBtn = PressFeedbackButton(this).apply {
+            text = "Done"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            drawableRadius = 20f * density
+            drawableColor = Color.parseColor("#59499A7E")
+            val ph = (20f * density).toInt()
+            val pv = (8f * density).toInt()
+            setPadding(ph, pv, ph, pv)
+            setOnClickListener { toggleEditMode(false) }
+        }
+        editToolbar.addView(
+            editLeftBtn,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL)
+        )
+        editToolbar.addView(
+            editCountLabel,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        )
+        editToolbar.addView(
+            editDoneBtn,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL)
+        )
         rootContainer.addView(
             editToolbar,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                (48f * density).toInt(),
                 Gravity.TOP
             ).apply {
-                topMargin = (36f * density).toInt()
+                topMargin = (40f * density).toInt()
             }
         )
 
@@ -225,7 +246,23 @@ class Launcher : AppCompatActivity() {
             )
         )
 
-        // 4c. ToggleBarRootView (matches `toggle_bar_root_layout` in launcher.xml)
+        // 4c. PagePreviewListContainer (wireframe thumbnails shown when selecting icons in edit mode)
+        pagePreviewStrip = PagePreviewListContainer(this).apply {
+            visibility = View.GONE
+            onPageSelected = { idx -> workspace.snapToPage(idx) }
+        }
+        rootContainer.addView(
+            pagePreviewStrip,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            ).apply {
+                bottomMargin = (118f * density).toInt()
+            }
+        )
+
+        // 4d. ToggleBarRootView (exact 4 items from `togglebar_bar_main.xml` + `Create folder`/`Remove`)
         toggleBarRootView = ToggleBarRootView(this).apply {
             visibility = View.GONE
             onWidgetsClick = {
@@ -238,9 +275,7 @@ class Launcher : AppCompatActivity() {
                 }.show()
             }
             onWallpaperClick = {
-                runCatching {
-                    startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
-                }
+                runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
             }
             onLayoutSelected = { cols, rows ->
                 getSharedPreferences("coloros_launcher_prefs", MODE_PRIVATE)
@@ -263,6 +298,16 @@ class Launcher : AppCompatActivity() {
             onSettingsClick = {
                 startActivity(Intent(this@Launcher, LauncherSettingsActivity::class.java))
             }
+            onCreateFolderClick = {
+                val count = workspace.selectedKeys.size
+                Toast.makeText(this@Launcher, "Grouped $count apps into folder", Toast.LENGTH_SHORT).show()
+                workspace.clearSelection()
+            }
+            onRemoveSelectedClick = {
+                val count = workspace.selectedKeys.size
+                Toast.makeText(this@Launcher, "Removed $count apps from Home", Toast.LENGTH_SHORT).show()
+                workspace.clearSelection()
+            }
         }
         rootContainer.addView(
             toggleBarRootView,
@@ -271,25 +316,19 @@ class Launcher : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM
             ).apply {
-                leftMargin = (16f * density).toInt()
-                rightMargin = (16f * density).toInt()
-                bottomMargin = (24f * density).toInt()
+                bottomMargin = (20f * density).toInt()
             }
         )
 
         // 5. OplusClearAllPanelView (hidden until recents/overview)
-        clearAllPanel = OplusClearAllPanelView(this).apply {
-            visibility = View.GONE
-        }
+        clearAllPanel = OplusClearAllPanelView(this).apply { visibility = View.GONE }
         rootContainer.addView(
             clearAllPanel,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM
-            ).apply {
-                bottomMargin = (48f * density).toInt()
-            }
+            ).apply { bottomMargin = (48f * density).toInt() }
         )
 
         // 6. OplusLauncherAllAppsContainerView (`apps_view`)
@@ -300,6 +339,9 @@ class Launcher : AppCompatActivity() {
                 launchApp(it)
             }
             onAppLongClick = { app, view -> showAppPopup(app, view) }
+            onOpenSettings = {
+                startActivity(Intent(this@Launcher, LauncherSettingsActivity::class.java))
+            }
         }
         rootContainer.addView(
             allAppsView,
@@ -309,13 +351,42 @@ class Launcher : AppCompatActivity() {
             )
         )
 
-        // Long-press empty space on root opens ColorOS edit mode toolbar
+        // Apply proper status bar inset to Edit Mode toolbar so it never overlaps the clock/battery
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, insets ->
+            val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            statusBarTopPx = top
+            val lp = editToolbar.layoutParams as FrameLayout.LayoutParams
+            lp.topMargin = top + (8f * density).toInt()
+            editToolbar.layoutParams = lp
+            insets
+        }
+
+        // Long-press empty space on root opens ColorOS edit mode
         rootContainer.setOnLongClickListener {
             toggleEditMode(!isEditMode)
             true
         }
 
         setContentView(rootContainer)
+    }
+
+    private fun updateEditSelectionUI(count: Int) {
+        if (!isEditMode) return
+        if (count > 0) {
+            editLeftBtn.crossFadeTextChange("Cancel")
+            editCountLabel.text = "$count selected"
+            editCountLabel.visibility = View.VISIBLE
+            toggleBarRootView.setSelectionMode(true)
+            pageIndicator.visibility = View.INVISIBLE
+            pagePreviewStrip.bindPages(workspace.totalPages, workspace.currentPage, count)
+            pagePreviewStrip.visibility = View.VISIBLE
+        } else {
+            editLeftBtn.crossFadeTextChange("Group")
+            editCountLabel.visibility = View.GONE
+            toggleBarRootView.setSelectionMode(false)
+            pagePreviewStrip.visibility = View.GONE
+            pageIndicator.visibility = View.VISIBLE
+        }
     }
 
     private fun loadInstalledApps() {
@@ -342,10 +413,9 @@ class Launcher : AppCompatActivity() {
             }
             .sortedBy { it.label.lowercase() }
 
-        val dockApps = installedApps.take(OplusHotseat.MAX_DOCK_ICONS)
-        val remaining = installedApps.drop(OplusHotseat.MAX_DOCK_ICONS)
+        val dockApps = installedApps.take(PhoneDeviceProfile.NUM_HOTSEAT_ICONS)
+        val remaining = installedApps.drop(PhoneDeviceProfile.NUM_HOTSEAT_ICONS)
 
-        // Group first few media/tools into a ColorOS folder preview
         val toolsFolder = remaining.filter { it.category == AppCategory.TOOLS }.take(6)
         val folders = if (toolsFolder.size >= 2) {
             listOf("Tools" to toolsFolder)
@@ -390,26 +460,26 @@ class Launcher : AppCompatActivity() {
 
     private fun toggleEditMode(enable: Boolean) {
         isEditMode = enable
+        workspace.isEditMode = enable
         editToolbar.visibility = if (enable) View.VISIBLE else View.GONE
+        pageIndicator.showPillBackground = enable
         if (enable) {
             toggleBarRootView.showAnimated()
             hotseat.visibility = View.INVISIBLE
-            pageIndicator.visibility = View.INVISIBLE
+            updateEditSelectionUI(0)
+            FolderTransitionController.createToggleBarZoomAnimator(workspace, workspace.height / 2f).start()
         } else {
             toggleBarRootView.hideAnimated()
+            pagePreviewStrip.visibility = View.GONE
             hotseat.visibility = View.VISIBLE
             pageIndicator.visibility = View.VISIBLE
         }
-        val targetScale = if (enable) 0.86f else 1.0f
+        val targetScale = if (enable) 0.84f else 1.0f
         springHelper.animateScale(
             workspace,
             targetScale,
             ViewSpringAnimationHelper.SpringType(bounce = 0.0f, response = 0.35f)
         )
-        // Exact ColorOS FolderTransitionController 633ms zoom pulse when entering edit mode
-        if (enable) {
-            FolderTransitionController.createToggleBarZoomAnimator(workspace, workspace.height / 2f).start()
-        }
     }
 
     private fun launchApp(item: LauncherAppItem) {
@@ -429,6 +499,9 @@ class Launcher : AppCompatActivity() {
             item = item,
             onOpenSettings = {
                 startActivity(Intent(this@Launcher, LauncherSettingsActivity::class.java))
+            },
+            onRemoveFromHome = {
+                Toast.makeText(this@Launcher, "Removed ${item.label}", Toast.LENGTH_SHORT).show()
             }
         ).show(anchor)
     }
@@ -452,12 +525,8 @@ class Launcher : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, (16f * density).toInt())
         }
-        val grid = GridLayout(this).apply {
-            columnCount = 3
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setView(container)
-            .create()
+        val grid = GridLayout(this).apply { columnCount = 3 }
+        val dialog = AlertDialog.Builder(this).setView(container).create()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
         folder.items.forEach { app ->
@@ -477,7 +546,6 @@ class Launcher : AppCompatActivity() {
         container.addView(grid)
         dialog.show()
 
-        // Animate popup open using ColorOS exact spring curve
         container.scaleX = 0.85f
         container.scaleY = 0.85f
         container.alpha = 0f
@@ -503,11 +571,10 @@ class Launcher : AppCompatActivity() {
     override fun onBackPressed() {
         when {
             allAppsView.visibility == View.VISIBLE -> allAppsView.hideDrawer()
+            isEditMode && workspace.selectedKeys.isNotEmpty() -> workspace.clearSelection()
             isEditMode -> toggleEditMode(false)
             workspace.currentPage != 0 -> workspace.snapToPage(0)
-            else -> {
-                // Home launcher stays on home screen
-            }
+            else -> Unit
         }
     }
 }

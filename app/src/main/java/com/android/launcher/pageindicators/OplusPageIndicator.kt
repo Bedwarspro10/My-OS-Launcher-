@@ -42,12 +42,22 @@ class OplusPageIndicator @JvmOverloads constructor(
     var selectIndicatorColor: Int = Color.WHITE
     var unSelectIndicatorColor: Int = Color.parseColor("#66FFFFFF")
 
+    var showPillBackground: Boolean = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     private val density = resources.displayMetrics.density
     private val dotRadius = 3.0f * density
     private val selectedWidth = 14.0f * density
     private val dotSpacing = 6.0f * density
     private val pillRect = RectF()
+    private val bgRect = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#593A433C")
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val totalDots = numPages.coerceAtLeast(1)
@@ -57,7 +67,7 @@ class OplusPageIndicator @JvmOverloads constructor(
                 (totalDots - 1) * dotSpacing +
                 paddingLeft + paddingRight
             ).toInt()
-        val heightPx = ((dotRadius * 2f) + paddingTop + paddingBottom).toInt().coerceAtLeast((20f * density).toInt())
+        val heightPx = ((dotRadius * 2f) + paddingTop + paddingBottom).toInt().coerceAtLeast((24f * density).toInt())
         setMeasuredDimension(
             resolveSize(widthPx, widthMeasureSpec),
             resolveSize(heightPx, heightMeasureSpec)
@@ -66,6 +76,10 @@ class OplusPageIndicator @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (showPillBackground) {
+            bgRect.set(0f, 0f, width.toFloat(), height.toFloat())
+            canvas.drawRoundRect(bgRect, height / 2f, height / 2f, bgPaint)
+        }
         val count = numPages.coerceAtLeast(1)
         val totalW = selectedWidth + (count - 1) * (dotRadius * 2f) + (count - 1) * dotSpacing
         var x = (width - totalW) / 2f

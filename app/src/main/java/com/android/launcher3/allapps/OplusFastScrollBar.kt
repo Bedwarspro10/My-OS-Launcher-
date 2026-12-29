@@ -12,6 +12,7 @@ import com.android.launcher3.PhoneDeviceProfile
 /**
  * Kotlin port of `OplusCOUITouchSearchView` / `OplusFastScrollLayout`
  * matching `res/layout/all_apps_fast_scroller_drawer.xml` and smartphone `fastScrollerWidth = 25dp`.
+ * ColorOS order: `A..Z` top to bottom, `#` at the bottom.
  */
 class OplusFastScrollBar @JvmOverloads constructor(
     context: Context,
@@ -20,7 +21,7 @@ class OplusFastScrollBar @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private val density = resources.displayMetrics.density
-    private val letters: List<String> = listOf("#") + ('A'..'Z').map { it.toString() }
+    private val letters: List<String> = ('A'..'Z').map { it.toString() } + listOf("#")
     private var selectedIndex: Int = -1
 
     var onSectionSelected: ((letter: String) -> Unit)? = null

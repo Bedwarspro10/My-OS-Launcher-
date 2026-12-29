@@ -70,6 +70,7 @@ import com.coloros.lockscreen.ui.posteffect.BlurredWallpaper
 import com.coloros.lockscreen.ui.posteffect.LocalBlurredWallpaper
 import com.coloros.lockscreen.ui.posteffect.OemLauncherMaterialSurface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.min
@@ -128,33 +129,51 @@ internal class OemApp(val label: String, val res: String)
 
 private fun app(label: String, res: String = "app_" + label.lowercase().replace(" ", "_")) = OemApp(label, res)
 
-private class Cell(val x: Int, val y: Int, val label: String, val apps: List<OemApp>, val folder: Boolean = false)
+private class Cell(
+    val x: Int,
+    val y: Int,
+    val label: String,
+    val apps: List<OemApp>,
+    val folder: Boolean = false,
+    val spanX: Int = 1,
+    val spanY: Int = 1,
+)
 
 private fun one(x: Int, y: Int, a: OemApp) = Cell(x, y, a.label, listOf(a))
-private fun folder(x: Int, y: Int, title: String, vararg names: String) =
-    Cell(x, y, title, names.map { app(it) }, folder = true)
+private fun folder(x: Int, y: Int, title: String, apps: List<OemApp>, big: Boolean = false) =
+    Cell(x, y, title, apps, folder = true, spanX = if (big) 2 else 1, spanY = if (big) 2 else 1)
+
+// Connected styled icons ONLY (fake Chinese placeholder apps removed per user rule)
+private val StyledPhone = app("Phone", "app_phone")
+private val StyledMessages = app("Messages", "app_messages")
+private val StyledOSee = app("OSee", "app_osee")
+private val StyledWeather = app("Weather", "app_weather")
+private val StyledSettings = app("Settings", "app_settings")
+private val StyledPhotos = app("Photos", "app_gallery")
+private val StyledCalculator = app("Calculator", "app_calculator")
 
 private val Screen0 = mutableStateListOf(
-    one(0, 4, app("Videos")), one(1, 4, app("Music")), one(2, 4, app("Reader")), one(3, 4, app("Game Center")),
-    one(0, 5, app("App Market")), one(1, 5, app("Theme Store")), one(2, 5, app("Wallet")),
-    folder(3, 5, "Featured", "Video Editor", "Pictorial", "Smart Home", "Health", "Shortcuts", "Games")
+    one(0, 4, StyledWeather),
+    one(1, 4, StyledPhotos),
+    one(2, 4, StyledSettings),
+    one(3, 4, StyledCalculator),
+    folder(
+        0, 5, "Tools",
+        listOf(StyledOSee, StyledWeather, StyledCalculator, StyledSettings, StyledPhotos),
+        big = false,
+    ),
 )
 
 private val Screen1 = mutableStateListOf(
-    one(0, 0, app("Photos", "app_gallery")), one(1, 0, app("Clock")), one(2, 0, app("Weather")), one(3, 0, app("Settings")),
-    one(0, 1, app("Calendar")), one(1, 1, app("Notes")), one(2, 1, app("Breeno")), one(3, 1, app("Files")),
-    one(0, 2, app("VIP")), one(1, 2, app("OPPO Store")), one(2, 2, app("Community")),
-    folder(3, 2, "Tools", "Email", "Phone Manager", "Calculator", "Kid Space", "Backup", "Contacts", "Recorder",
-        "Compass", "Cloud", "SIM Toolkit 1", "SIM Toolkit 2", "Phone Clone", "AR Measure", "Lock Screen"),
-    one(0, 3, app("Play")), one(1, 3, app("Pinduoduo")), one(2, 3, app("Amap")), one(3, 3, app("Baidu Maps")),
-    one(0, 4, app("Bilibili")), one(1, 4, app("Kuaishou")),
-    folder(2, 4, "Popular Apps", "Weibo", "Tencent News", "Toutiao", "Tencent Video", "Youku", "iQIYI", "Weishi",
-        "Douyin", "UC Browser", "Zhihu", "Ximalaya", "Xigua", "Fanqie", "Qimao", "Mango TV", "LeTV"),
-    folder(3, 4, "Top Apps", "Taobao", "JD", "VIPShop", "Taote", "Qunar", "Ctrip", "Alipay", "58", "Dianping",
-        "Eleme", "Youxuan", "QQ Browser", "Baidu", "Xiaohongshu")
+    one(0, 0, StyledOSee),
+    folder(
+        1, 0, "Essentials",
+        listOf(StyledPhone, StyledMessages, StyledPhotos, StyledWeather, StyledSettings, StyledCalculator, StyledOSee),
+        big = true,
+    ),
 )
 
-private val DockApps = listOf(app("Phone"), app("Messages"), app("Browser"), app("Camera"))
+private val DockApps = listOf(StyledPhone, StyledMessages, StyledPhotos, StyledSettings)
 
 private var openedFolder by mutableStateOf<Cell?>(null)
 internal val isFolderOpen: Boolean get() = openedFolder != null
@@ -164,48 +183,107 @@ internal val isFolderOpen: Boolean get() = openedFolder != null
 @Composable
 internal fun FolderLayer() {
     val folder = openedFolder ?: return
-    
-    val anim = remember(folder) { Animatable(0f) }
-    // integers.xml: folder_open_duration 850, folder_close_duration 800
+
+    val scaleAnim = remember(folder) { Animatable(0f) }
+    val alphaAnim = remember(folder) { Animatable(0f) }
     var closing by remember(folder) { mutableStateOf(false) }
+
     LaunchedEffect(folder, closing) {
-        anim.animateTo(if (closing) 0f else 1f, tween(if (closing) 800 else 850,
-            easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)))
-        if (closing) openedFolder = null
+        if (!closing) {
+            // Exact `OplusFolderAnimationManager.java` open alpha = 200ms
+            // Exact `FolderExtImplV2.java:538-539` spring = stiffness 299.6188f, dampingRatio 0.8636f
+            launch {
+                alphaAnim.animateTo(
+                    1f,
+                    tween(
+                        durationMillis = OemTracedAnimations.FOLDER_OPEN_ALPHA_MS,
+                        easing = OemTracedAnimations.CouiMoveEase,
+                    ),
+                )
+            }
+            scaleAnim.animateTo(1f, OemTracedAnimations.folderExpandSpring())
+        } else {
+            // Exact `OplusFolderAnimationManager.java` close alpha = 100ms
+            launch {
+                alphaAnim.animateTo(
+                    0f,
+                    tween(
+                        durationMillis = OemTracedAnimations.FOLDER_CLOSE_ALPHA_MS,
+                        easing = OemTracedAnimations.CouiMoveEase,
+                    ),
+                )
+            }
+            scaleAnim.animateTo(0f, OemTracedAnimations.folderExpandSpring())
+            openedFolder = null
+        }
     }
     BackHandler { closing = true }
     val pages = folder.apps.chunked(9)
-    val pager = rememberPagerState { pages.size }
+    val pager = rememberPagerState { pages.size.coerceAtLeast(1) }
     Column(
         Modifier.fillMaxSize()
             .clickable(remember { MutableInteractionSource() }, null) { closing = true }
             .graphicsLayer {
-                val k = 0.4f + 0.6f * anim.value
-                scaleX = k; scaleY = k; alpha = anim.value.coerceIn(0f, 1f)
+                val k = 0.42f + 0.58f * scaleAnim.value
+                scaleX = k; scaleY = k
+                alpha = alphaAnim.value.coerceIn(0f, 1f)
             },
-        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(folder.label,
-            modifier = if (folder.y < 0) Modifier.fillMaxWidth().padding(start = 40.dp) else Modifier, // gravity=start
-            color = Color.White, fontSize = if (folder.y < 0) 28.sp else 24.sp, fontFamily = rememberColorOSFont(600), style = ColorOSTextStyle)
+        Text(
+            folder.label,
+            modifier = if (folder.spanX >= 2) Modifier.fillMaxWidth().padding(start = 40.dp) else Modifier,
+            color = Color.White,
+            fontSize = if (folder.spanX >= 2) 26.sp else 24.sp, // Exact dimens: big_folder_text_size=26dp, folder_name_text_size=24sp
+            fontFamily = rememberColorOSFont(600),
+            style = ColorOSTextStyle,
+        )
         Spacer(Modifier.height(14.dp))
         LauncherGlass(
             Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(340.dp)
                 .clickable(remember { MutableInteractionSource() }, null) {},
-            RoundedCornerShape(30.dp),
+            RoundedCornerShape(30.dp), // Exact dimen: folder_content_background_radius = 30dp
             tint = Color.White.copy(alpha = 0.18f),
             stroked = true,
         ) {
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
                 Column(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 16.dp)) {
-                    pages[page].chunked(3).forEach { row ->
-                        Row(Modifier.height(if (folder.y < 0) 100.dp else 104.dp)) {
-                            row.forEach {
-                                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    IconArt(it, Modifier.size(OplusHome.IconSize))
-                                    Text(it.label, Modifier.padding(top = 6.dp), color = Color.White, fontSize = 12.sp,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        fontFamily = rememberColorOSFont(500), style = ColorOSTextStyle)
+                    pages.getOrElse(page) { emptyList() }.chunked(3).forEachIndexed { rIdx, row ->
+                        Row(Modifier.height(if (folder.spanX >= 2) 100.dp else 104.dp)) {
+                            row.forEachIndexed { cIdx, appEntry ->
+                                // Exact `OplusFolderAnimationManager.java` item move/alpha stagger
+                                val itemIdx = rIdx * 3 + cIdx
+                                val itemProgress = remember(folder, closing) { Animatable(0f) }
+                                LaunchedEffect(folder, closing) {
+                                    if (!closing) {
+                                        kotlinx.coroutines.delay(itemIdx * 18L)
+                                        itemProgress.animateTo(1f, OemTracedAnimations.folderItemMoveSpring())
+                                    } else {
+                                        itemProgress.animateTo(0f, OemTracedAnimations.folderItemAlphaSpring())
+                                    }
+                                }
+                                Column(
+                                    Modifier.weight(1f).graphicsLayer {
+                                        val p = itemProgress.value
+                                        val s = 0.78f + 0.22f * p
+                                        scaleX = s; scaleY = s
+                                        alpha = p.coerceIn(0f, 1f)
+                                        translationY = (1f - p) * 18.dp.toPx()
+                                    },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    IconArt(appEntry, Modifier.size(OplusHome.IconSize))
+                                    Text(
+                                        appEntry.label,
+                                        Modifier.padding(top = 6.dp),
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontFamily = rememberColorOSFont(500),
+                                        style = ColorOSTextStyle,
+                                    )
                                 }
                             }
                             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -216,8 +294,10 @@ internal fun FolderLayer() {
         }
         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (pages.size > 1) repeat(pages.size) {
-                Box(Modifier.size(6.dp).clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (it == pager.currentPage) 1f else 0.35f)))
+                Box(
+                    Modifier.size(6.dp).clip(CircleShape)
+                        .background(Color.White.copy(alpha = if (it == pager.currentPage) 1f else 0.35f)),
+                )
             }
         }
     }
@@ -656,6 +736,80 @@ private fun SearchContent() {
     }
 }
 
+@Composable
+private fun WorkspaceIconFolderBody(cell: Cell, touch: Modifier, showName: Boolean, icons: IconSettings, onResizeToggle: () -> Unit, editing: Boolean) {
+    if (cell.spanX >= 2 && cell.spanY >= 2) {
+        // Exact Big Folder 2x2 UI (`big_folder_bg_radius = 28dp`, `big_folder_content_padding = 6dp`)
+        Box(touch) {
+            LauncherGlass(
+                Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 4.dp),
+                RoundedCornerShape(28.dp),
+                OplusHome.FolderTint,
+                stroked = true,
+            ) {
+                Column(
+                    Modifier.fillMaxSize().padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    cell.apps.take(9).chunked(3).forEach { row ->
+                        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            row.forEach { miniApp ->
+                                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                    IconArt(miniApp, Modifier.size(34.dp * icons.sizeScale))
+                                }
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+            if (editing) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xCC0A7CFF))
+                        .clickable { onResizeToggle() }
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                ) { Text("Shrink", color = Color.White, fontSize = 10.sp) }
+            }
+        }
+    } else {
+        // Exact 1x1 Folder UI (`folder_bg_radius = 20dp`, `folder_preview_padding = 7dp`, `folder_preview_sub_icon_gap = 3dp`)
+        Box(touch) {
+            LauncherGlass(Modifier.fillMaxSize(), RoundedCornerShape(20.dp), OplusHome.FolderTint, stroked = true) {
+                val n = OplusHome.FOLDER_PREVIEW
+                val mini = (OplusHome.IconSize * icons.sizeScale - OplusHome.FolderPad * 2 - OplusHome.FolderGap * (n - 1)) / n
+                Column(Modifier.padding(OplusHome.FolderPad), verticalArrangement = Arrangement.spacedBy(OplusHome.FolderGap)) {
+                    cell.apps.take(n * n).chunked(n).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(OplusHome.FolderGap)) {
+                            row.forEach { IconArt(it, Modifier.size(mini)) }
+                        }
+                    }
+                }
+            }
+            if (editing) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter)
+                        .offset(y = 8.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xCC0A7CFF))
+                        .clickable { onResizeToggle() }
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) { Text("2×2", color = Color.White, fontSize = 9.sp) }
+            }
+        }
+    }
+    if (showName) {
+        Spacer(Modifier.height(OplusHome.IconLabelGap))
+        Text(
+            cell.label, Modifier.height(OplusHome.LabelHeight), color = Color.White,
+            fontSize = (OplusHome.LABEL_SP * icons.labelScale).sp, lineHeight = 13.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            fontFamily = rememberColorOSFont(500), style = ColorOSTextStyle,
+        )
+    }
+}
+
 /** Screen 0 or 1. [widget] draws the clock inside the 4x3 slot of screen 0. */
 @Composable
 internal fun OplusWorkspacePage(
@@ -674,46 +828,102 @@ internal fun OplusWorkspacePage(
             widget()
         }
         Box(Modifier.fillMaxSize().homeEntrance()) {
-        val cells = if (page == 0) Screen0 else Screen1
-        cells.filterNot { it.label in removed }.forEach { cell ->
-            androidx.compose.runtime.key(cell) {
-            var drag by remember { mutableStateOf(Offset.Zero) }
-            Box(
-                Modifier
-                    .offset(
-                        x = OplusHome.CellPadHor + metrics.cellW * cell.x,
-                        y = OplusHome.WorkspaceTop + metrics.cellH * cell.y
+            val cells = if (page == 0) Screen0 else Screen1
+            val icons = LocalIconSettings.current
+            cells.filterNot { it.label in removed }.forEachIndexed { idx, cell ->
+                androidx.compose.runtime.key(cell.label) {
+                    var drag by remember { mutableStateOf(Offset.Zero) }
+                    val animX by androidx.compose.animation.core.animateDpAsState(
+                        targetValue = OplusHome.CellPadHor + metrics.cellW * cell.x,
+                        animationSpec = OemTracedAnimations.folderItemMoveSpring(),
+                        label = "cellX",
                     )
-                    .size(metrics.cellW, metrics.cellH)
-                    .zIndex(if (drag != Offset.Zero) 1f else 0f)
-                    .graphicsLayer {
-                        translationX = drag.x
-                        translationY = drag.y
-                        val k = if (drag != Offset.Zero) 1.1f else 1f
-                        scaleX = k; scaleY = k
-                    }
-                    .pointerInput(editing) {
-                        if (editing) detectDragGestures(
-                            onDragCancel = { drag = Offset.Zero },
-                            onDragEnd = {
-                                val x = Math.round(cell.x + drag.x / size.width).coerceIn(0, 3)
-                                val y = Math.round(cell.y + drag.y / size.height).coerceIn(if (page == 0) 3 else 0, 5)
-                                drag = Offset.Zero
-                                dropCell(cells, cell, x, y)
+                    val animY by androidx.compose.animation.core.animateDpAsState(
+                        targetValue = OplusHome.WorkspaceTop + metrics.cellH * cell.y,
+                        animationSpec = OemTracedAnimations.folderItemMoveSpring(),
+                        label = "cellY",
+                    )
+                    val animW by androidx.compose.animation.core.animateDpAsState(
+                        targetValue = metrics.cellW * cell.spanX,
+                        animationSpec = OemTracedAnimations.folderExpandSpring(),
+                        label = "cellW",
+                    )
+                    val animH by androidx.compose.animation.core.animateDpAsState(
+                        targetValue = metrics.cellH * cell.spanY,
+                        animationSpec = OemTracedAnimations.folderExpandSpring(),
+                        label = "cellH",
+                    )
+                    Box(
+                        Modifier
+                            .offset(x = animX, y = animY)
+                            .size(animW, animH)
+                            .zIndex(if (drag != Offset.Zero) 2f else if (cell.spanX >= 2) 0.5f else 0f)
+                            .graphicsLayer {
+                                translationX = drag.x
+                                translationY = drag.y
+                                val k = if (drag != Offset.Zero) 1.08f else 1f
+                                scaleX = k; scaleY = k
                             }
-                        ) { change, amount -> change.consume(); drag += amount }
+                            .pointerInput(editing, cell.spanX, cell.spanY) {
+                                if (editing) detectDragGestures(
+                                    onDragCancel = { drag = Offset.Zero },
+                                    onDragEnd = {
+                                        val maxCol = (4 - cell.spanX).coerceAtLeast(0)
+                                        val maxRow = (6 - cell.spanY).coerceAtLeast(0)
+                                        val x = Math.round(cell.x + drag.x / (size.width / cell.spanX.coerceAtLeast(1))).coerceIn(0, maxCol)
+                                        val y = Math.round(cell.y + drag.y / (size.height / cell.spanY.coerceAtLeast(1))).coerceIn(if (page == 0) 3 else 0, maxRow)
+                                        drag = Offset.Zero
+                                        dropCell(cells, cell, x, y)
+                                    },
+                                ) { change, amount -> change.consume(); drag += amount }
+                            },
+                    ) {
+                        val checked = cell.label in selected
+                        if (cell.folder && cell.spanX >= 2) {
+                            Column(
+                                Modifier.fillMaxSize().clickable { if (editing) onToggle(cell.label) else openedFolder = cell },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                WorkspaceIconFolderBody(
+                                    cell = cell,
+                                    touch = Modifier.fillMaxWidth().weight(1f),
+                                    showName = showNames,
+                                    icons = icons,
+                                    editing = editing,
+                                    onResizeToggle = {
+                                        val i = cells.indexOf(cell)
+                                        if (i >= 0) cells[i] = Cell(cell.x, cell.y, cell.label, cell.apps, true, 1, 1)
+                                    },
+                                )
+                            }
+                        } else {
+                            WorkspaceIcon(cell, showNames, onLongClick, editing, checked) { onToggle(cell.label) }
+                            if (editing && cell.folder) {
+                                Box(
+                                    Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xCC0A7CFF))
+                                        .clickable {
+                                            val i = cells.indexOf(cell)
+                                            if (i >= 0) {
+                                                val targetX = cell.x.coerceAtMost(2)
+                                                val targetY = cell.y.coerceAtMost(4)
+                                                cells[i] = Cell(targetX, targetY, cell.label, cell.apps, true, 2, 2)
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) { Text("2×2", color = Color.White, fontSize = 9.sp) }
+                            }
+                        }
+                        if (editing) Box(
+                            Modifier.align(Alignment.TopEnd).padding(end = 10.dp).size(18.dp).clip(CircleShape)
+                                .background(if (checked) Color(0xFF0A7CFF) else Color(0xCCB9BEC0)),
+                            contentAlignment = Alignment.Center,
+                        ) { if (checked) Text("✓", color = Color.White, fontSize = 11.sp) }
                     }
-            ) {
-                val checked = cell.label in selected
-                WorkspaceIcon(cell, showNames, onLongClick, editing, checked) { onToggle(cell.label) }
-                if (editing) Box(
-                    Modifier.align(Alignment.TopEnd).padding(end = 10.dp).size(18.dp).clip(CircleShape)
-                        .background(if (checked) Color(0xFF0A7CFF) else Color(0xCCB9BEC0)),
-                    contentAlignment = Alignment.Center
-                ) { if (checked) Text("✓", color = Color.White, fontSize = 11.sp) }
+                }
             }
-            }
-        }
         }
     }
 }

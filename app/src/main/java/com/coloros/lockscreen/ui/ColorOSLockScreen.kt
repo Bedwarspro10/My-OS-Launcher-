@@ -138,15 +138,22 @@ fun ColorOSLockScreen() {
     val homeEnter = remember { Animatable(if (isUnlocked) 1f else 0f) }
     LaunchedEffect(isUnlocked) {
         if (isUnlocked) {
-            launch { chromeAlpha.animateTo(0f, tween(150)) }
-            launch { homeFade.animateTo(1f, tween(260, delayMillis = 90)) }
-            delay(130)
+            launch { chromeAlpha.animateTo(0f, tween(150, easing = OemTracedAnimations.CouiMoveEase)) }
+            launch { homeFade.animateTo(1f, tween(260, delayMillis = 90, easing = OemTracedAnimations.CouiMoveEase)) }
+            delay(110)
             homeEnter.snapTo(0f)
-            homeEnter.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 170f, visibilityThreshold = 0.001f))
+            homeEnter.animateTo(
+                1f,
+                spring(
+                    dampingRatio = OemTracedAnimations.dampingForBounce(OemTracedAnimations.UNLOCK_HOTSEAT_BOUNCE),
+                    stiffness = OemTracedAnimations.stiffnessForResponse(OemTracedAnimations.UNLOCK_HOTSEAT_RESPONSE),
+                    visibilityThreshold = 0.001f,
+                ),
+            )
         } else {
             launch { homeEnter.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 400f)) }
-            launch { homeFade.animateTo(0f, tween(300, delayMillis = 80)) }
-            chromeAlpha.animateTo(1f, tween(280, delayMillis = 180))
+            launch { homeFade.animateTo(0f, tween(300, delayMillis = 80, easing = OemTracedAnimations.CouiMoveEase)) }
+            chromeAlpha.animateTo(1f, tween(280, delayMillis = 180, easing = OemTracedAnimations.CouiMoveEase))
         }
     }
 

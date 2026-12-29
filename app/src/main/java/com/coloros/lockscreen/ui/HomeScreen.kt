@@ -104,6 +104,7 @@ private object HomePrefs {
     var columns by mutableIntStateOf(4)
     var hideNames by mutableStateOf(false)
     var removed by mutableStateOf(setOf<String>())
+    var scrollEffect by mutableStateOf("Default")
     var resumeEdit = false // return to edit mode after Wallpapers & style
 }
 
@@ -258,7 +259,62 @@ fun HomeScreen(
                         // Edit mode: move the grid below the top buttons.
                         modifier = Modifier.fillMaxSize().graphicsLayer { translationY = editAmount * 32.dp.toPx() }
                     ) { page ->
-                        Box(Modifier.fillMaxSize()) {
+                        val pageOffset = (pager.currentPage - page) + pager.currentPageOffsetFraction
+                        val effectName = HomePrefs.scrollEffect
+                        val screenDensity = LocalDensity.current.density
+                        Box(
+                            Modifier.fillMaxSize().graphicsLayer {
+                                val w = size.width.coerceAtLeast(1f)
+                                val absPos = kotlin.math.abs(pageOffset)
+                                val d = screenDensity
+                                cameraDistance = d * 1280f
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+                                rotationY = 0f; rotationZ = 0f; scaleX = 1f; scaleY = 1f
+                                translationX = 0f; alpha = 1f
+                                when (effectName) {
+                                    "Cube" -> {
+                                        // CubeEffectAgent.java: MAX_ROTATION=90, TARGET_CAMERA_DISTANCE=4200*density
+                                        cameraDistance = d * 4200f
+                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
+                                            if (pageOffset > 0f) 1f else 0f, 0.5f,
+                                        )
+                                        rotationY = if (pageOffset > 0f) absPos * -90f else absPos * 90f
+                                    }
+                                    "Cylinder" -> {
+                                        // CylinderEffectAgent.java: CYLINDER_BACK_ALPHA=150/255
+                                        cameraDistance = d * 3500f
+                                        rotationY = pageOffset.coerceIn(-1f, 1f) * -90f
+                                        val s = 1f - absPos.coerceAtMost(1f) * 0.12f
+                                        scaleX = s; scaleY = s
+                                        alpha = if (absPos > 0.5f) 150f / 255f else 1f
+                                    }
+                                    "Rotation" -> {
+                                        // RotationEffectAgent.java: HALF_ROUND_ANGLE=180, MAX_SCALE_FACTOR=0.35, dist=3500
+                                        cameraDistance = d * 3500f
+                                        alpha = if (absPos < 0.5f) 1f else 0f
+                                        rotationY = absPos * (if (pageOffset > 0f) -180f else 180f)
+                                        val s = (absPos * 0.35f) + (1f - absPos)
+                                        scaleX = s; scaleY = s
+                                    }
+                                    "Stack" -> {
+                                        // StackEffectAgent.java: TRANSITION_SCALE_FACTOR=0.74, ZInterpolator(0.5), Accel(0.9)
+                                        val clamped = kotlin.math.abs(pageOffset.coerceAtMost(0f))
+                                        val zInterp = (1f - (0.5f / (clamped + 0.5f))) / (1f - (0.5f / 1.5f))
+                                        val s = (zInterp * 0.74f) + (1f - zInterp)
+                                        translationX = pageOffset.coerceAtMost(0f) * w
+                                        scaleX = s; scaleY = s
+                                        alpha = if (pageOffset < 0f) {
+                                            Math.pow((1f - absPos).coerceIn(0f, 1f).toDouble(), 1.8).toFloat()
+                                        } else 1f
+                                    }
+                                    "Slant" -> {
+                                        // SlantEffectAgent.java: config_slantEffectMaxRotation=167 -> 16.7 deg
+                                        rotationY = 16.7f * pageOffset
+                                    }
+                                    else -> Unit
+                                }
+                            },
+                        ) {
                             OplusWorkspacePage(
                                 page, metrics, !HomePrefs.hideNames, openPopup,
                                 widget = { if (!edit) FluxClockWidget(clockSettings, onClockSettings, clockModifier, clockContent) },
@@ -1107,6 +1163,8 @@ private fun Toggle(on: Boolean, u: Float, onChange: (Boolean) -> Unit) {
 private fun LayoutPanel(u: Float, v: Float, close: () -> Unit) {
     var columns by remember { mutableIntStateOf(HomePrefs.columns) }
     var hide by remember { mutableStateOf(HomePrefs.hideNames) }
+    var effect by remember { mutableStateOf(HomePrefs.scrollEffect) }
+    val effects = listOf("Default", "Cube", "Cylinder", "Rotation", "Stack", "Slant")
     Box(Modifier.fillMaxSize().blockTouches()) {
         Image(painterResource(R.drawable.home_wallpaper_blur), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Pill("Cancel", u, Modifier.offset(19.dp * u, 46.dp * v), EditGreen, onClick = close)
@@ -1114,9 +1172,30 @@ private fun LayoutPanel(u: Float, v: Float, close: () -> Unit) {
         Pill("Apply", u, Modifier.align(Alignment.TopEnd).offset((-19).dp * u, 46.dp * v), EditGreen) {
             HomePrefs.columns = columns
             HomePrefs.hideNames = hide
+            HomePrefs.scrollEffect = effect
             close()
         }
         AppGrid(AllApps, u, columns, Modifier.offset(y = 92.dp * v), hideNames = hide) { _, _ -> }
+        // Live Scroll Effect selector
+        Column(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 178.dp * v, start = 16.dp * u, end = 16.dp * u),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Label("Page Transition Effect", 12f * u, color = Color.White.copy(alpha = 0.85f), weight = 700)
+            Spacer(Modifier.height(8.dp * u))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp * u)) {
+                effects.forEach { name ->
+                    val on = effect == name
+                    Box(
+                        Modifier.weight(1f).height(32.dp * u)
+                            .clip(CircleShape)
+                            .background(if (on) Color.White else Color.White.copy(alpha = 0.22f))
+                            .clickable { effect = name },
+                        contentAlignment = Alignment.Center,
+                    ) { Label(name.take(4), 10f * u, color = if (on) Ink else Color.White, weight = 700) }
+                }
+            }
+        }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 28.dp * u, topEnd = 28.dp * u))

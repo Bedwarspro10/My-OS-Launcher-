@@ -58,6 +58,7 @@ internal fun FluxClockWidget(
     modifier: Modifier,
     content: @Composable (width: Dp, height: Dp) -> Unit,
     homeEditing: Boolean = false,
+    bottomLimit: Dp = 420.dp,
 ) {
     if (FluxState.removed) return
     val context = LocalContext.current
@@ -81,17 +82,21 @@ internal fun FluxClockWidget(
         val maxW = (maxWidth - 36.dp).value
         val shownW = if (width.value < 0f) maxW else width.value.coerceAtMost(maxW)
         val carded = framed || homeEditing
+        // The clock stays in the area above the first icon row.
+        val maxH = (bottomLimit.value - 30f).coerceAtLeast(Sizes.first())
+        val shownH = height.value.coerceAtMost(maxH)
+        val shownY = y.coerceIn(30f, (bottomLimit.value - shownH).coerceAtLeast(30f))
         fun save(w: Float, h: Float) = prefs.edit().putFloat("w", w).putFloat("h", h).putInt("size", FluxState.size).apply()
         if (framed || menu) Box(Modifier.fillMaxSize().pointerInput(Unit) {
             detectTapGestures { framed = false; menu = false }
         })
         Box(
-            Modifier.padding(horizontal = 18.dp).offset(x = x.dp, y = y.dp)
-                .size(shownW.dp, height.value.dp)
+            Modifier.padding(horizontal = 18.dp).offset(x = x.dp, y = shownY.dp)
+                .size(shownW.dp, shownH.dp)
                 .pointerInput(homeEditing) {
                     if (!homeEditing) detectTapGestures(onLongPress = { framed = true; menu = true })
                 }
-                .pointerInput(carded, maxW) {
+                .pointerInput(carded, maxW, bottomLimit) {
                     if (carded) detectDragGestures(
                         onDragStart = { menu = false },
                         onDragEnd = { prefs.edit().putFloat("x", x).putFloat("y", y).apply() }
@@ -99,7 +104,8 @@ internal fun FluxClockWidget(
                         change.consume()
                         val w = if (width.value < 0f) maxW else width.value
                         x = (x + d.x / density).coerceIn(0f, (maxW - w).coerceAtLeast(0f))
-                        y = (y + d.y / density).coerceIn(30f, 420f)
+                        val limit = (bottomLimit.value - height.value.coerceAtMost(maxH)).coerceAtLeast(30f)
+                        y = (y.coerceIn(30f, limit) + d.y / density).coerceIn(30f, limit)
                     }
                 }
         ) {
@@ -111,12 +117,12 @@ internal fun FluxClockWidget(
                 Modifier.fillMaxSize().padding(if (carded) 8.dp else 0.dp).then(modifier), Alignment.Center,
             ) { content(maxWidth, maxHeight) }
             if (carded) ResizeFrame(
-                0.dp, 0.dp, shownW.dp, height.value.dp, 24.dp,
+                0.dp, 0.dp, shownW.dp, shownH.dp, 24.dp,
                 onDrag = { fw, fh ->
                     menu = false
                     // 4dp steps: free sizing without re-rendering the clock bitmap on every pixel.
                     val w = (kotlin.math.round(fw.value / 4f) * 4f).coerceIn(120f, maxW)
-                    val h = (kotlin.math.round(fh.value / 4f) * 4f).coerceIn(Sizes.first(), Sizes.last())
+                    val h = (kotlin.math.round(fh.value / 4f) * 4f).coerceIn(Sizes.first(), minOf(Sizes.last(), maxH))
                     scope.launch {
                         if (width.value < 0f) width.snapTo(maxW)
                         x = x.coerceAtMost((maxW - w).coerceAtLeast(0f))

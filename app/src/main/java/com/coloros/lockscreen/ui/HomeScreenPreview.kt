@@ -339,7 +339,7 @@ private fun DrawerIcon(
         IconArt(a, Modifier.size(size * LocalIconSettings.current.sizeScale)
             .oemOutwardPressFeedback()
             .onGloballyPositioned { bounds = it.boundsInRoot() }
-            .combinedClickable(onClick = onClick, onLongClick = { if (id != 0) onLongClick(id, bounds) }))
+            .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick, onLongClick = { if (id != 0) onLongClick(id, bounds) }))
         if (label) Text(a.label, Modifier.padding(top = 4.dp), color = Color.White, fontSize = 11.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             fontFamily = rememberColorOSFont(500), style = ColorOSTextStyle)
@@ -371,7 +371,7 @@ internal fun DrawerContent(
                 Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(13.dp)) {
                     pair.forEach { (name, apps) ->
                         val open = { openedFolder = Cell(0, -1, name, apps, true) }
-                        Column(Modifier.weight(1f).clickable { open() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.weight(1f).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, ) { open() }, horizontalAlignment = Alignment.CenterHorizontally) {
                             LauncherGlass(
                                 Modifier.fillMaxWidth().height(152.dp).oemOutwardPressFeedback(),
                                 RoundedCornerShape(28.dp),
@@ -705,6 +705,32 @@ internal fun FolderGlass(
     }
 }
 
+/** Home search pill in the same glass as the edit-mode buttons. */
+@Composable
+private fun SearchGlassPill(modifier: Modifier, content: @Composable () -> Unit) {
+    val profile = LauncherToggleGlassProfiles.top
+    val wallpaper = com.coloros.lockscreen.ui.posteffect.LocalBlurredWallpaper.current
+    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    Box(modifier.onGloballyPositioned { origin = it.positionInRoot() }, contentAlignment = Alignment.Center) {
+        ColorOS17GlassBox(
+            modifier = Modifier.matchParentSize(),
+            cornerRadius = 16.dp,
+            blurRadiusPx = 25f,
+            cornerWeight = 2f,
+            isNight = true,
+            isActive = false,
+            useTileRim = false,
+            strokeParams = profile.stroke,
+            innerShadowParams = profile.innerShadow,
+            blendLayersOverride = profile.blurLayers,
+            blurredWallpaper = wallpaper,
+            cardOrigin = { origin },
+            content = {},
+        )
+        content()
+    }
+}
+
 @Composable
 internal fun LauncherGlass(
     modifier: Modifier,
@@ -846,11 +872,11 @@ private fun WorkspaceItem(
             .size(w, h)
             .oemOutwardPressFeedback()
             .onGloballyPositioned { bounds = it.boundsInRoot() }
-            .combinedClickable(
+            .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, 
                 onClick = { if (editing) onToggle() else if (cell.folder) openedFolder = cell },
                 onLongClick = {
                     if (!editing) {
-                        LongPressResize.label = cell.label
+                        if (cell.folder) LongPressResize.label = cell.label else LongPressResize.clear()
                         LongPressResize.rect = bounds
                         onLongClick(iconId, bounds)
                     }
@@ -899,7 +925,7 @@ private fun WorkspaceItem(
                     .clickable(onClick = onToggle),
                 contentAlignment = Alignment.Center,
             ) { if (checked) Text("✓", color = Color.White, fontSize = 10.sp) }
-            ResizeFrame(
+            if (cell.folder) ResizeFrame(
                 left, top, w, h, if (single) 14.dp else 20.dp,
                 onDrag = { fw, fh ->
                     onResize(
@@ -1111,12 +1137,11 @@ internal fun OplusBottomArea(
             }
         }
         if (!showDock) return@Box
-        LauncherGlass(
+        SearchGlassPill(
             Modifier.align(Alignment.TopCenter)
                 .offset(y = metrics.searchTop + 4.dp).size(96.dp, 32.dp)
                 .unlockFlyIn()
-                .oemOutwardPressFeedback(),
-            CircleShape
+                .oemOutwardPressFeedback()
         ) { SearchContent() }
         // Dock icons sit directly on the wallpaper, no plate (matches the OEM recording).
         Box(
@@ -1136,7 +1161,7 @@ internal fun OplusBottomArea(
                             .unlockFlyIn()
                             .oemOutwardPressFeedback()
                             .onGloballyPositioned { bounds = it.boundsInRoot() }
-                            .combinedClickable(onClick = {}, onLongClick = { if (id != 0) onLongClick(id, bounds) })
+                            .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}, onLongClick = { if (id != 0) onLongClick(id, bounds) })
                     )
                 }
             }

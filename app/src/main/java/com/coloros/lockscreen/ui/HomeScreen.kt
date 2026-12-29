@@ -321,7 +321,8 @@ fun HomeScreen(
                         ) {
                             OplusWorkspacePage(
                                 page, metrics, !HomePrefs.hideNames, openPopup,
-                                widget = { FluxClockWidget(clockSettings, onClockSettings, clockModifier, clockContent, edit) },
+                                widget = { FluxClockWidget(clockSettings, onClockSettings, clockModifier, clockContent, edit,
+                                    bottomLimit = OplusHome.WorkspaceTop + metrics.cellH * 3) },
                                 editing = edit, selected = selected, removed = HomePrefs.removed,
                                 onToggle = { selected = if (it in selected) selected - it else selected + it }
                             )
@@ -457,7 +458,7 @@ private fun AppIcon(
                     .onGloballyPositioned { bounds = it.boundsInRoot() }
                     .clip(RoundedCornerShape(percent = 26))
                     // Outside edit mode a tap opens nothing.
-                    .combinedClickable(onClick = onClick, onLongClick = { onLongClick(bounds) })
+                    .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick, onLongClick = { onLongClick(bounds) })
             )
             if (badge) Box(
                 Modifier.align(Alignment.TopEnd).offset(3.dp * u, (-3).dp * u)
@@ -856,7 +857,7 @@ private fun AppDrawer(
                             modifier = Modifier
                                 .onGloballyPositioned { itemBounds = it.boundsInRoot() }
                                 .oemOutwardPressFeedback()
-                                .combinedClickable(
+                                .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, 
                                     onClick = { RealAppsRepository.launchApp(context, app) },
                                     onLongClick = {
                                         onLongClick(
@@ -916,7 +917,7 @@ private fun AppDrawer(
                                 Column(
                                     Modifier.onGloballyPositioned { itemBounds = it.boundsInRoot() }
                                         .oemOutwardPressFeedback()
-                                        .combinedClickable(
+                                        .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, 
                                             onClick = { RealAppsRepository.launchApp(context, app) },
                                             onLongClick = { onLongClick(SimApp(app.label, R.drawable.app_settings, app.category), itemBounds) },
                                         ),
@@ -944,7 +945,7 @@ private fun AppDrawer(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp * u)) {
                                 pair.forEach { (cat, list) ->
                                     Column(
-                                        Modifier.weight(1f).oemOutwardPressFeedback().clickable { openCategory = cat },
+                                        Modifier.weight(1f).oemOutwardPressFeedback().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, ) { openCategory = cat },
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
                                         // 2x2 ColorOS category card preview (top-left/top-right/bottom-left big icons + bottom-right 2x2 mini cluster)

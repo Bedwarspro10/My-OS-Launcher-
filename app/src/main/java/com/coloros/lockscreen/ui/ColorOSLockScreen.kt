@@ -318,7 +318,9 @@ fun ColorOSLockScreen() {
                     preview = { draft, sync, width, height ->
                         HomeClockFace(
                             draft.forHomeWidget(editor.settings, sync), formattedHour, formattedMinute,
-                            formattedDate, homeWallpaper, width, height, null, false,
+                            formattedDate,
+                            homeShot?.takeIf { homeSettings != WallpaperSettings() } ?: homeWallpaper,
+                            width, height, null, false,
                         )
                     },
                 )
@@ -346,7 +348,8 @@ fun ColorOSLockScreen() {
                         HomeClockFace(
                             homeClock.forHomeWidget(editor.settings, FluxState.sync),
                             formattedHour, formattedMinute, formattedDate,
-                            homeWallpaper, width, height, clock.home, handover,
+                            homeShot?.takeIf { homeSettings != WallpaperSettings() } ?: homeWallpaper,
+                            width, height, clock.home, handover,
                         )
                     },
                     initialPage = homePage,

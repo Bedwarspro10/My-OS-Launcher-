@@ -409,7 +409,7 @@ class Launcher : AppCompatActivity() {
                     packageName = ai.packageName,
                     className = ai.name,
                     label = ri.loadLabel(pm).toString(),
-                    icon = ri.loadIcon(pm),
+                    icon = home.oplus.IconPacks.drawable(this, ai.packageName) ?: ri.loadIcon(pm),
                     category = mapCategory(ai.applicationInfo)
                 )
             }
@@ -486,6 +486,7 @@ class Launcher : AppCompatActivity() {
 
     private fun launchApp(item: LauncherAppItem) {
         runCatching {
+            if (home.oplus.openIfSettingsApp(this, item.componentName.packageName)) return
             val intent = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
                 component = item.componentName

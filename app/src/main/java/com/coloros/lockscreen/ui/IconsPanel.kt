@@ -107,6 +107,18 @@ internal fun IconsPanel(settings: IconSettings, height: androidx.compose.ui.unit
                 ) { PanelText("○○○", 9.sp, weight = 800) }
             }
         }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val version = home.oplus.IconPacks.version.intValue
+        Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val chosen = remember(version) { home.oplus.IconPacks.current(context) }
+            home.oplus.IconPacks.names.forEachIndexed { i, name ->
+                Box(
+                    Modifier.clip(CircleShape).background(if (chosen == i) Blue else Color(0xFF333336))
+                        .pointerInput(i) { detectTapGestures { home.oplus.IconPacks.select(context, i) } }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) { PanelText(name, 12.sp) }
+            }
+        }
         Divider(top = 10)
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {

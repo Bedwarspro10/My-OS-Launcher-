@@ -738,7 +738,7 @@ private fun AppDrawer(
         label = "colorBar"
     )
 
-    val realApps by produceState<List<RealAppEntry>>(initialValue = emptyList()) {
+    val realApps by produceState<List<RealAppEntry>>(initialValue = emptyList(), home.oplus.IconPacks.version.intValue) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             RealAppsRepository.loadAllApps(context)
         }

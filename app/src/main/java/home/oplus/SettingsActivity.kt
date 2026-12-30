@@ -25,7 +25,7 @@ class SettingsActivity : Activity() {
         super.onCreate(state)
         host = FrameLayout(this).apply { fitsSystemWindows = true }
         setContentView(host)
-        stack.addAll(state?.getStringArrayList("stack") ?: arrayListOf("main"))
+        stack.addAll(state?.getStringArrayList("stack") ?: arrayListOf(intent.getStringExtra("start") ?: "main"))
         host.addView(screen(stack.last()))
     }
 
@@ -38,6 +38,7 @@ class SettingsActivity : Activity() {
         val next = screen(route)
         stack.add(route)
         host.addView(next)
+        roundWhileMoving(next); shade(old, true)
         next.translationX = host.width.toFloat()
         next.animate().translationX(0f).setDuration(350).setInterpolator(curve).start()
         old.animate().translationX(-host.width * 0.3f).setDuration(350).setInterpolator(curve)
@@ -56,10 +57,33 @@ class SettingsActivity : Activity() {
         // Rebuilt so that summaries show the latest values.
         val previous = screen(stack.last())
         host.addView(previous, 0)
+        roundWhileMoving(old); shade(previous, false)
         previous.translationX = -host.width * 0.3f
         previous.animate().translationX(0f).setDuration(350).setInterpolator(curve).start()
         old.animate().translationX(host.width.toFloat()).setDuration(350).setInterpolator(curve)
             .withEndAction { host.removeView(old) }.start()
+    }
+
+    private fun roundWhileMoving(v: View) {
+        v.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, o: android.graphics.Outline) =
+                o.setRoundRect(0, 0, view.width, view.height, dp(32).toFloat())
+        }
+        v.clipToOutline = true
+        v.postDelayed({ v.clipToOutline = false }, 360)
+    }
+
+    private fun shade(v: View, out: Boolean) {
+        android.animation.ValueAnimator.ofFloat(if (out) 0f else 1f, if (out) 1f else 0f).apply {
+            duration = 350
+            addUpdateListener {
+                val f = it.animatedValue as Float
+                v.alpha = 1f - 0.5f * f
+                if (android.os.Build.VERSION.SDK_INT >= 31) v.setRenderEffect(if (f < 0.01f) null else
+                    android.graphics.RenderEffect.createBlurEffect(24f * f, 24f * f, android.graphics.Shader.TileMode.CLAMP))
+            }
+            start()
+        }
     }
 
     @Deprecated("Screen stack")
@@ -169,6 +193,14 @@ class SettingsActivity : Activity() {
         "preferences" -> preferencesScreen()
         "developer" -> developerScreen()
         "animations" -> animationsScreen()
+        "system" -> systemScreen()
+        "about" -> aboutScreen()
+        "update" -> systemUpdateScreen()
+        "sound" -> soundScreen()
+        "apps" -> appsScreen()
+        "style" -> styleScreen()
+        "wallpapers" -> wallpaperScreen()
+        "icons" -> iconsScreen()
         else -> mainScreen()
     }
 }

@@ -109,6 +109,18 @@ class LockEditorState(private val context: Context) {
     var committed: ClockSettings by mutableStateOf(ClockSettings.load(context))
         private set
     var draft: ClockSettings by mutableStateOf(committed)
+
+    // Settings writes the same preferences; pick its changes up. Held in a field so it is not collected.
+    private val storeListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (!editing) {
+            committed = ClockSettings.load(context)
+            draft = committed
+        }
+    }
+    init {
+        context.getSharedPreferences("lock_clock", Context.MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(storeListener)
+    }
     var editing by mutableStateOf(false)
         private set
     var sheetOpen by mutableStateOf(false)

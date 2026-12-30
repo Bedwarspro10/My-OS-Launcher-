@@ -66,7 +66,8 @@ object RealAppsRepository {
                     val label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault(ai.packageName)
                     val rawIcon = runCatching { ri.loadIcon(pm) }.getOrNull()
                     val masked = runCatching { ColorOSIconShape.maskToSquircle(appContext, rawIcon, sizePx) }.getOrNull()
-                    val bmp = drawableToBitmap(masked ?: rawIcon, sizePx)
+                    val bmp = home.oplus.IconPacks.icon(appContext, ai.packageName, sizePx)
+                        ?: drawableToBitmap(masked ?: rawIcon, sizePx)
                     val installTime = runCatching {
                         pm.getPackageInfo(ai.packageName, 0).firstInstallTime
                     }.getOrDefault(0L)
@@ -86,8 +87,11 @@ object RealAppsRepository {
         return list
     }
 
+    fun clearApps() { cachedApps = null }
+
     fun launchApp(context: Context, app: RealAppEntry) {
         runCatching {
+            if (home.oplus.openIfSettingsApp(context, app.packageName)) return
             val intent = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
                 component = app.componentName

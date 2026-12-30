@@ -85,6 +85,14 @@ fun rememberWallpaperScene(context: Context, settings: WallpaperSettings, w: Int
 
     var cutout by remember(source) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(source) {
+        // Bundled wallpapers ship their own subject layer, so no segmentation is needed.
+        val bundled = settings.file?.removePrefix("wallpaper_asset_")?.let { name ->
+            bundledCutout(context, name, w, h)
+        }
+        if (bundled != null) {
+            cutout = bundled
+            return@LaunchedEffect
+        }
         val client = SubjectSegmentation.getClient(
             SubjectSegmenterOptions.Builder().enableForegroundBitmap().build()
         )
@@ -152,5 +160,17 @@ fun rememberHomeWallpaper(context: Context, settings: WallpaperSettings, w: Int,
             }
         }
     }
+    return out
+}
+
+/** The wallpaper's _fg layer, center-cropped exactly like its background. */
+private fun bundledCutout(context: Context, name: String, w: Int, h: Int): Bitmap? {
+    val src = runCatching {
+        context.assets.open("wallpapers/${name}_fg.webp").use { BitmapFactory.decodeStream(it) }
+    }.getOrNull() ?: return null
+    val s = max(w.toFloat() / src.width, h.toFloat() / src.height)
+    val m = Matrix().apply { setScale(s, s); postTranslate((w - src.width * s) / 2f, (h - src.height * s) / 2f) }
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    Canvas(out).drawBitmap(src, m, Paint(Paint.FILTER_BITMAP_FLAG))
     return out
 }

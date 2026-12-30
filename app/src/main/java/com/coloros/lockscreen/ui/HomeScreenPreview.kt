@@ -660,17 +660,23 @@ internal fun rememberLauncherBackdrop(base: BlurredWallpaper?): BlurredWallpaper
 
 /** display_fragment_shader.glsl (mode 1, "only mask") over the wallpaper slice behind this surface. */
 /** Clear folder glass: saturated blurred wallpaper, a very light tint and a lit rim. */
+/** Lightly blurred Home wallpaper for folders, so the shapes behind them stay visible. */
+internal val LocalFolderWallpaper = androidx.compose.runtime.compositionLocalOf<BlurredWallpaper?> { null }
+
 @Composable
 internal fun FolderGlass(
     modifier: Modifier,
     shape: Shape,
+    clear: Boolean = false,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
-    val blurred = com.coloros.lockscreen.ui.posteffect.LocalBlurredWallpaper.current
+    val heavy = com.coloros.lockscreen.ui.posteffect.LocalBlurredWallpaper.current
+    val light = LocalFolderWallpaper.current
+    val blurred = if (clear && heavy != null) light ?: heavy else heavy
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val vivid = remember {
+    val vivid = remember(clear) {
         androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-            androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1.35f) }
+            androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(if (clear) 1.1f else 1.35f) }
         )
     }
     Box(modifier.onGloballyPositioned { origin = it.positionInRoot() }.clip(shape)) {
@@ -686,7 +692,7 @@ internal fun FolderGlass(
                     colorFilter = vivid,
                 )
             }
-            drawRect(Color.White.copy(alpha = 0.10f))
+            drawRect(Color.White.copy(alpha = if (clear) 0.13f else 0.10f))
         }
         content()
         // Hairline light on the top and bottom edges only, none on the sides.
@@ -694,10 +700,10 @@ internal fun FolderGlass(
             Modifier.matchParentSize().border(
                 0.7.dp,
                 androidx.compose.ui.graphics.Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = 0.50f),
+                    0f to Color.White.copy(alpha = if (clear) 0.24f else 0.50f),
                     0.18f to Color.Transparent,
                     0.82f to Color.Transparent,
-                    1f to Color.White.copy(alpha = 0.32f),
+                    1f to Color.White.copy(alpha = if (clear) 0.14f else 0.32f),
                 ),
                 shape,
             )
@@ -895,7 +901,7 @@ private fun WorkspaceItem(
                 LongPressResize.onDrag = resizeTo
                 LongPressResize.onEnd = onResizeEnd
                 LongPressResize.content = { modifier ->
-                    if (cell.folder) FolderGlass(modifier, RoundedCornerShape(radius)) {
+                    if (cell.folder) FolderGlass(modifier, RoundedCornerShape(radius), clear = true) {
                         FolderTiles(cell.apps, w, h, cell.spanX, cell.spanY)
                     } else Box(modifier) { IconTile(cell.apps.first(), w, h) }
                 }
@@ -903,7 +909,7 @@ private fun WorkspaceItem(
         }
         if (cell.folder) {
             val folderShape = RoundedCornerShape(if (single) 20.dp else 28.dp) // folder_bg_radius / big_folder_bg_radius
-            FolderGlass(touch, folderShape) {
+            FolderGlass(touch, folderShape, clear = true) {
                 FolderTiles(cell.apps, w, h, cell.spanX, cell.spanY)
             }
         } else {

@@ -154,7 +154,6 @@ fun HomeScreen(
             LaunchedEffect(Unit) { HomePrefs.resumeEdit = false }
             var panel by remember { mutableStateOf(Panel.NONE) }
             // Temporary tracing: remembers who last changed the panel.
-            val panelLog = remember { arrayOf("nobody") }
             var popup by remember { mutableStateOf<Popup?>(null) }
             val hostView = androidx.compose.ui.platform.LocalView.current
             var selected by remember { mutableStateOf(setOf<String>()) }
@@ -169,7 +168,7 @@ fun HomeScreen(
             BackHandler(enabled = popup != null || panel != Panel.NONE || edit || drawerShown) {
                 when {
                     popup != null -> popup = null
-                    panel != Panel.NONE -> { panelLog[0] = "back"; panel = Panel.NONE }
+                    panel != Panel.NONE -> { panel = Panel.NONE }
                     edit -> edit = false
                     else -> closeDrawer()
                 }
@@ -187,6 +186,13 @@ fun HomeScreen(
                 retainOriginalForOem = true,
             )
             val backdrop = rememberLauncherBackdrop(homeBlur)
+            val folderBlur by rememberBlurredWallpaper(
+                resId = R.drawable.home_wallpaper,
+                widthPx = constraints.maxWidth,
+                heightPx = constraints.maxHeight,
+                sigmaPx = with(LocalDensity.current) { 7.dp.toPx() },
+                bitmap = wallpaper,
+            )
             val metrics = OplusMetrics(maxWidth, maxHeight)
             val openPopup: (Int, Rect) -> Unit = { icon, r ->
                 val app = AllApps.firstOrNull { it.icon == icon }
@@ -194,7 +200,7 @@ fun HomeScreen(
                 if (app != null || icon == 0) popup = Popup(app, r, false, capturePopupBackdrop(hostView))
             }
 
-            CompositionLocalProvider(LocalBlurredWallpaper provides backdrop, LocalIconSettings provides icons) {
+            CompositionLocalProvider(LocalBlurredWallpaper provides backdrop, LocalFolderWallpaper provides folderBlur, LocalIconSettings provides icons) {
             Box(Modifier.fillMaxSize().blur((18f * blurAmount).dp)) {
                 Image(
                     wallpaper?.let { BitmapPainter(it.asImageBitmap()) } ?: painterResource(R.drawable.home_wallpaper),
@@ -339,7 +345,7 @@ fun HomeScreen(
                 if (edit) EditChrome(
                     u = u, v = v,
                     onDone = { edit = false },
-                    onPanel = { panelLog[0] = "button $it"; panel = it },
+                    onPanel = { panel = it },
                     count = selected.size,
                     pageCount = pager.pageCount,
                     currentPage = pager.currentPage,
@@ -395,9 +401,7 @@ fun HomeScreen(
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
             when (panel) {
-                Panel.WIDGETS -> WidgetsPanel(u, v, state = { "panel=$panel edit=$edit last=${panelLog[0]}" }) {
-                    panelLog[0] = "sheet close"; panel = Panel.NONE
-                }
+                Panel.WIDGETS -> WidgetsPanel(u, v) { panel = Panel.NONE }
                 Panel.LAYOUT -> LayoutPanel(u, v) { panel = Panel.NONE }
                 Panel.SETTINGS -> {
                     LaunchedEffect(panel) {
@@ -1504,7 +1508,7 @@ private fun Modifier.fadeEdges(top: Dp, bottom: Dp) = this
 private fun Modifier.blockTouches() = pointerInput(Unit) { detectTapGestures { } }
 
 @Composable
-private fun WidgetsPanel(u: Float, v: Float, state: () -> String, close: () -> Unit) {
+private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current
     var tab by remember { mutableIntStateOf(0) }
@@ -1513,16 +1517,7 @@ private fun WidgetsPanel(u: Float, v: Float, state: () -> String, close: () -> U
     var widgetQuery by remember { mutableStateOf("") }
     val iconPx = remember(density, u) { with(density) { (38.dp * u).roundToPx().coerceIn(48, 128) } }
 
-    // Ignore anything that tries to close the sheet while it is still opening, and name it on screen.
-    val openedAt = remember { android.os.SystemClock.uptimeMillis() }
-    fun early() = android.os.SystemClock.uptimeMillis() - openedAt < 500
-    fun say(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
-    fun dismiss(source: String) {
-        if (early()) say("Widgets: early close from $source") else close()
-    }
-    DisposableEffect(Unit) { onDispose { if (early()) say("Removed: ${state()}") } }
-
-    BackHandler { dismiss("back") }
+    BackHandler { close() }
     LaunchedEffect(Unit) { visible = true }
     val slideY by animateFloatAsState(
         targetValue = if (visible) 0f else 1f,
@@ -1558,7 +1553,7 @@ private fun WidgetsPanel(u: Float, v: Float, state: () -> String, close: () -> U
             .padding(horizontal = 14.dp * u)
     ) {
         Box(Modifier.fillMaxWidth().padding(vertical = 14.dp * u)) {
-            Pill("Close", u, Modifier.align(Alignment.CenterStart), Color.White, Ink) { dismiss("Close button") }
+            Pill("Close", u, Modifier.align(Alignment.CenterStart), Color.White, Ink) { close() }
             Label("Widgets", 15f * u, Modifier.align(Alignment.Center), color = Ink, weight = 700)
             Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp * u)) {
                 // Shopping bag with checkmark icon (matching ColorOS Widgets header)
@@ -1577,7 +1572,7 @@ private fun WidgetsPanel(u: Float, v: Float, state: () -> String, close: () -> U
                             lineTo(w * 0.86f, h * 0.30f)
                             lineTo(w * 0.92f, h * 0.90f)
                             lineTo(w * 0.08f, h * 0.90f)
-                            close()
+                            this.close()
                         }
                         drawPath(bag, color = Ink, style = stroke)
                         val check = androidx.compose.ui.graphics.Path().apply {
@@ -1637,7 +1632,7 @@ private fun WidgetsPanel(u: Float, v: Float, state: () -> String, close: () -> U
                         Modifier.fillMaxWidth().height(64.dp * u)
                             .clip(RoundedCornerShape(16.dp * u))
                             .background(Color.White)
-                            .clickable { FluxState.removed = false; dismiss("Flux Clock") }
+                            .clickable { FluxState.removed = false; close() }
                             .padding(horizontal = 12.dp * u),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1660,7 +1655,7 @@ private fun WidgetsPanel(u: Float, v: Float, state: () -> String, close: () -> U
                         Modifier.fillMaxWidth().height(64.dp * u)
                             .clip(RoundedCornerShape(16.dp * u))
                             .background(Color.White)
-                            .clickable { dismiss("app row") }
+                            .clickable { close() }
                             .padding(horizontal = 12.dp * u),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1697,7 +1692,7 @@ private fun WidgetsPanel(u: Float, v: Float, state: () -> String, close: () -> U
                         Box(
                             Modifier.fillMaxWidth().height(118.dp * u)
                                 .clip(RoundedCornerShape(22.dp * u)).background(Color.White)
-                                .clickable { FluxState.removed = false; dismiss("Flux Clock") },
+                                .clickable { FluxState.removed = false; close() },
                             contentAlignment = Alignment.Center,
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {

@@ -153,6 +153,8 @@ fun HomeScreen(
             var edit by remember { mutableStateOf(HomePrefs.resumeEdit) }
             LaunchedEffect(Unit) { HomePrefs.resumeEdit = false }
             var panel by remember { mutableStateOf(Panel.NONE) }
+            // Temporary tracing: remembers who last changed the panel.
+            val panelLog = remember { arrayOf("nobody") }
             var popup by remember { mutableStateOf<Popup?>(null) }
             val hostView = androidx.compose.ui.platform.LocalView.current
             var selected by remember { mutableStateOf(setOf<String>()) }
@@ -167,7 +169,7 @@ fun HomeScreen(
             BackHandler(enabled = popup != null || panel != Panel.NONE || edit || drawerShown) {
                 when {
                     popup != null -> popup = null
-                    panel != Panel.NONE -> panel = Panel.NONE
+                    panel != Panel.NONE -> { panelLog[0] = "back"; panel = Panel.NONE }
                     edit -> edit = false
                     else -> closeDrawer()
                 }
@@ -337,7 +339,7 @@ fun HomeScreen(
                 if (edit) EditChrome(
                     u = u, v = v,
                     onDone = { edit = false },
-                    onPanel = { panel = it },
+                    onPanel = { panelLog[0] = "button $it"; panel = it },
                     count = selected.size,
                     pageCount = pager.pageCount,
                     currentPage = pager.currentPage,
@@ -393,7 +395,9 @@ fun HomeScreen(
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
             when (panel) {
-                Panel.WIDGETS -> WidgetsPanel(u, v) { panel = Panel.NONE }
+                Panel.WIDGETS -> WidgetsPanel(u, v, state = { "panel=$panel edit=$edit last=${panelLog[0]}" }) {
+                    panelLog[0] = "sheet close"; panel = Panel.NONE
+                }
                 Panel.LAYOUT -> LayoutPanel(u, v) { panel = Panel.NONE }
                 Panel.SETTINGS -> {
                     LaunchedEffect(panel) {
@@ -1491,7 +1495,7 @@ private fun Modifier.fadeEdges(top: Dp, bottom: Dp) = this
 private fun Modifier.blockTouches() = pointerInput(Unit) { detectTapGestures { } }
 
 @Composable
-private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
+private fun WidgetsPanel(u: Float, v: Float, state: () -> String, close: () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current
     var tab by remember { mutableIntStateOf(0) }
@@ -1507,7 +1511,7 @@ private fun WidgetsPanel(u: Float, v: Float, close: () -> Unit) {
     fun dismiss(source: String) {
         if (early()) say("Widgets: early close from $source") else close()
     }
-    DisposableEffect(Unit) { onDispose { if (early()) say("Widgets: sheet removed while opening") } }
+    DisposableEffect(Unit) { onDispose { if (early()) say("Removed: ${state()}") } }
 
     BackHandler { dismiss("back") }
     LaunchedEffect(Unit) { visible = true }

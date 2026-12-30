@@ -201,6 +201,7 @@ class SettingsActivity : Activity() {
         "style" -> styleScreen()
         "wallpapers" -> wallpaperScreen()
         "icons" -> iconsScreen()
+        "flux" -> fluxScreen()
         else -> mainScreen()
     }
 }

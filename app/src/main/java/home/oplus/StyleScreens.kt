@@ -44,6 +44,7 @@ fun SettingsActivity.styleScreen(): View = page("Home screen, Lock screen & styl
         ?: BitmapFactory.decodeResource(resources, com.coloros.lockscreen.R.drawable.wallpaper_coloros)
     fun home() = startActivity(Intent(this@styleScreen, MainActivity::class.java))
     addView(tile("In use", wall) { home() }, LinearLayout.LayoutParams(dp(150), dp(300)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+    card { add(row("All Flux themes") { open("flux") }) }
     pair(this, 240, tile("Wallpapers", wall) { open("wallpapers") },
         tile("Always-On Display", asset("wallpapers/19_aod.webp", 2)) { home() })
     pair(this, 150, tile("Icons", IconPacks.icon(context, "com.android.settings", 256)) { open("icons") },
@@ -68,7 +69,8 @@ fun SettingsActivity.wallpaperScreen(): View = page("Wallpapers") {
         val old = ClockSettings.load(this@wallpaperScreen)
         val hasLock = assets.list("wallpapers").orEmpty().contains("${id}_lock.webp")
         old.copy(
-            wall = if (lock) WallpaperSettings(file = copy(if (hasLock) "${id}_lock" else id)) else old.wall,
+            wall = if (lock) WallpaperSettings(file = copy(if (hasLock) "${id}_lock" else id),
+                depth = !hasLock && hasCutout(id)) else old.wall,
             home = if (home) WallpaperSettings(file = copy(id)) else old.home,
         ).save(this@wallpaperScreen)
         Toast.makeText(this@wallpaperScreen, "Wallpaper applied", Toast.LENGTH_SHORT).show()

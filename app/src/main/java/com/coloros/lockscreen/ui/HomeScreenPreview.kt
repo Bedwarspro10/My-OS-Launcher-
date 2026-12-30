@@ -882,7 +882,7 @@ private fun WorkspaceItem(
                     }
                 })
         if (LongPressResize.label == cell.label) {
-            val radius = if (single) 14.dp else 20.dp
+            val radius = if (single) 20.dp else 28.dp // folder_bg_radius / big_folder_bg_radius
             val resizeTo: (Dp, Dp) -> Unit = { fw, fh ->
                 onResize(
                     1 + Math.round((fw - base) / metrics.cellW),
@@ -902,7 +902,7 @@ private fun WorkspaceItem(
             }
         }
         if (cell.folder) {
-            val folderShape = RoundedCornerShape(if (single) 16.dp else 30.dp)
+            val folderShape = RoundedCornerShape(if (single) 20.dp else 28.dp) // folder_bg_radius / big_folder_bg_radius
             FolderGlass(touch, folderShape) {
                 FolderTiles(cell.apps, w, h, cell.spanX, cell.spanY)
             }

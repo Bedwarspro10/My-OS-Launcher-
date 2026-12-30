@@ -86,8 +86,9 @@ fun HomeLongPressPopupLayer(
         val left = with(density) { bounds.left.toDp() }
         val top = with(density) { bounds.top.toDp() }
         val iconW = with(density) { bounds.width.toDp() }
-        val width = 214.dp * scale
-        val height = (40f * rows.size + 16f).dp * scale
+        val width = 232.dp * scale // deep_shortcut_icon_text_width
+        val rowDp = 48.8f // deep_shortcut_icon_text_item_height
+        val height = (rowDp * rows.size + 16f).dp * scale
         val above = top > height + 40.dp
         val alignLeft = left + width <= maxWidth - 12.dp
         val x = (if (alignLeft) left else left + iconW - width).coerceIn(12.dp, maxWidth - width - 12.dp)
@@ -151,7 +152,7 @@ fun HomeLongPressPopupLayer(
                 Box(Modifier.matchParentSize().background(fallback, shape))
             }
 
-            val rowHeight = 40.dp * scale
+            val rowHeight = rowDp.dp * scale
             var maskTop by remember(rows.size) { mutableFloatStateOf(8f) }
             var maskVisible by remember(rows.size) { mutableStateOf(false) }
             val maskAlpha by animateFloatAsState(
@@ -172,11 +173,11 @@ fun HomeLongPressPopupLayer(
                         maskVisible = true
                         fun rowAt(yPx: Float): Int? {
                             val yDp = yPx / density.density / scale
-                            val index = ((yDp - 8f) / 40f).toInt()
+                            val index = ((yDp - 8f) / rowDp).toInt()
                             return index.takeIf { it in rows.indices && yDp >= 8f }
                         }
                         fun moveMask(index: Int) {
-                            val target = 8f + index * 40f
+                            val target = 8f + index * rowDp
                             maskJob[0]?.cancel()
                             val from = maskTop
                             maskJob[0] = scope.launch {
@@ -216,31 +217,34 @@ fun HomeLongPressPopupLayer(
                     Box(
                         Modifier.offset(x = 8.dp * scale, y = maskTop.dp * scale)
                             .width(width - 16.dp * scale).height(rowHeight)
-                            .alpha(maskAlpha).clip(RoundedCornerShape(28.dp * scale))
+                            .alpha(maskAlpha).clip(RoundedCornerShape(16.dp * scale))
                             .background(maskColor)
                     )
                 }
                 Column(Modifier.fillMaxSize().padding(vertical = 8.dp * scale)) {
-                    rows.forEach { row ->
+                    rows.forEachIndexed { idx, row ->
                         val textColor = when {
                             row.danger -> Color(0xFFE5484D)
-                            isDark -> Color(0xFFF5F5F5)
-                            else -> Color(0xFF171717)
+                            isDark -> Color(0xE6FFFFFF) // coui_color_primary_neutral night
+                            else -> Color(0xE6000000) // coui_color_primary_neutral light
                         }
                         Row(
                             Modifier.fillMaxWidth().height(rowHeight)
                                 .clickable { onDismiss() }
-                                .padding(start = 20.dp * scale, end = 16.dp * scale),
+                                .padding(start = 16.dp * scale, end = 16.dp * scale), // popup_padding_start / color_popup_padding_end
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.width(32.dp * scale)) {
-                                LauncherIcon(row.icon, 20.dp * scale, textColor)
+                            // Exact 24dp icon + 12dp gap = 52dp text start (color_deep_shortcuts_text_padding_start)
+                            Box(Modifier.size(24.dp * scale), contentAlignment = Alignment.Center) {
+                                LauncherIcon(row.icon, 24.dp * scale, textColor)
                             }
+                            Spacer(Modifier.width(12.dp * scale))
                             androidx.compose.material3.Text(
                                 text = row.title,
                                 color = textColor,
-                                fontSize = 15.sp * scale,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                fontSize = 15.sp * scale, // couiTextBodyL
+                                lineHeight = (15f * 1.1321f).sp * scale, // coui_spacing_multiplier_body_l
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Normal, // 400
                                 maxLines = 1,
                             )
                             if (row.title == "More features") {
@@ -252,6 +256,14 @@ fun HomeLongPressPopupLayer(
                                     lineHeight = 9.sp * scale,
                                 )
                             }
+                        }
+                        if (idx < rows.lastIndex) {
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .padding(start = 52.dp * scale, end = 16.dp * scale)
+                                    .height(0.33.dp) // coui_list_divider_height
+                                    .background(if (isDark) Color(0x1FFFFFFF) else Color(0x14000000))
+                            )
                         }
                     }
                 }

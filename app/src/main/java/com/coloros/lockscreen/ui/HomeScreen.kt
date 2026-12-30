@@ -1148,7 +1148,7 @@ private fun AppDrawer(
                         if (selected) {
                             // Halo drop-shadow circle (`subButtonRadius * 1.5f` from ColorFilterHelper.java)
                             Box(
-                                Modifier.size(28.dp * u).clip(CircleShape).background(
+                                Modifier.size(18.dp * u).clip(CircleShape).background(
                                     if (idx == 6) Color(0x66C567DA) else swatchColor.copy(alpha = 0.52f)
                                 )
                             )
@@ -1157,14 +1157,14 @@ private fun AppDrawer(
                             Image(
                                 painter = painterResource(R.drawable.ic_sub_btn_colorful),
                                 contentDescription = "All colors",
-                                modifier = Modifier.size(20.dp * u).clip(CircleShape),
+                                modifier = Modifier.size(12.dp * u).clip(CircleShape), // color_filter_sub_btn_size
                             )
                         } else {
                             Box(
-                                Modifier.size(20.dp * u)
+                                Modifier.size(12.dp * u) // color_filter_sub_btn_size
                                     .clip(CircleShape)
                                     .background(swatchColor)
-                                    .border(if (selected) 1.5.dp else 0.75.dp, Color.White.copy(alpha = 0.75f), CircleShape)
+                                    .border(if (selected) 1.dp else 0.5.dp, Color.White.copy(alpha = 0.75f), CircleShape)
                             )
                         }
                     }
@@ -1269,68 +1269,77 @@ private fun AppDrawer(
                     indication = null,
                 ) { menuOpen = false; sortMenuOpen = false }
             )
-            Column(
+            val popupDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val popupShape = RoundedCornerShape(12.dp * u) // coui_round_corner_m = 12dp
+            val popupFg = if (popupDark) Color(0xE6FFFFFF) else Color(0xE6000000)
+            val popupBg = if (popupDark) Color(0x99262626) else Color(0xBFEEEEEE) // coui_popup_list_blend_blur_*
+            Box(
                 Modifier
-                    .offset(154.dp * u, 88.dp * v)
-                    .width(194.dp * u)
+                    .offset(144.dp * u, 88.dp * v)
+                    .widthIn(min = 168.dp * u, max = 256.dp * u) // coui_popup_list_window_min/max_width
                     .graphicsLayer {
                         scaleX = menuScale
                         scaleY = menuScale
                         alpha = menuAlpha
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.9f, 0f)
                     }
-                    .clip(RoundedCornerShape(18.dp * u))
-                    .background(Color(0xF5F6F8FA))
-                    .padding(vertical = 6.dp * u),
+                    .clip(popupShape)
             ) {
-                if (!sortMenuOpen) {
-                    // Option 1: Select (`drawer_app_sort_select`)
-                    Box(
-                        Modifier.fillMaxWidth().height(46.dp * u).clickable { menuOpen = false }
-                            .padding(horizontal = 18.dp * u),
-                        contentAlignment = Alignment.CenterStart,
-                    ) { Label("Select", 15f * u, color = Ink, weight = 500) }
-                    // Option 2: Sort (`drawer_app_sort_sort`) with current value
-                    Row(
-                        Modifier.fillMaxWidth().height(46.dp * u).clickable { sortMenuOpen = true }
-                            .padding(horizontal = 18.dp * u),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Label("Sort", 15f * u, Modifier.weight(1f), color = Ink, weight = 500)
-                        Label(sortLabels[sortMode] + " ›", 12f * u, color = Color(0xFF666A70))
-                    }
-                    // Option 3: App drawer settings (`branch_drawer_mode_settings`)
-                    Box(
-                        Modifier.fillMaxWidth().height(46.dp * u).clickable {
-                            menuOpen = false
-                            val intent = android.content.Intent(context, home.oplus.SettingsActivity::class.java)
-                            context.startActivity(intent)
-                            @Suppress("DEPRECATION")
-                            (context as? android.app.Activity)?.overridePendingTransition(
-                                R.anim.oplus_open_slide_enter,
-                                R.anim.oplus_open_slide_exit_flexible,
-                            )
-                        }.padding(horizontal = 18.dp * u),
-                        contentAlignment = Alignment.CenterStart,
-                    ) { Label("App drawer settings", 15f * u, color = Ink, weight = 500) }
-                } else {
-                    sortLabels.forEachIndexed { idx, label ->
+                FolderGlass(Modifier.matchParentSize(), popupShape)
+                Column(
+                    Modifier
+                        .background(popupBg)
+                        .padding(vertical = 8.dp * u),
+                ) {
+                    if (!sortMenuOpen) {
+                        // Option 1: Select (`drawer_app_sort_select`)
+                        Box(
+                            Modifier.fillMaxWidth().heightIn(min = 40.dp * u).clickable { menuOpen = false }
+                                .padding(horizontal = 20.dp * u, vertical = 8.dp * u),
+                            contentAlignment = Alignment.CenterStart,
+                        ) { Label("Select", 16f * u, color = popupFg, weight = 400) }
+                        // Option 2: Sort (`drawer_app_sort_sort`) with current value
                         Row(
-                            Modifier.fillMaxWidth().height(46.dp * u).clickable {
-                                sortMode = idx
-                                menuOpen = false
-                                sortMenuOpen = false
-                            }.padding(horizontal = 18.dp * u),
+                            Modifier.fillMaxWidth().heightIn(min = 40.dp * u).clickable { sortMenuOpen = true }
+                                .padding(horizontal = 20.dp * u, vertical = 8.dp * u),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Label(
-                                label,
-                                15f * u,
-                                Modifier.weight(1f),
-                                color = if (idx == sortMode) Accent else Ink,
-                                weight = if (idx == sortMode) 700 else 500,
-                            )
-                            if (idx == sortMode) Label("✓", 15f * u, color = Accent, weight = 700)
+                            Label("Sort", 16f * u, Modifier.weight(1f), color = popupFg, weight = 400)
+                            Label(sortLabels[sortMode] + " ›", 12f * u, color = popupFg.copy(alpha = 0.6f))
+                        }
+                        // Option 3: App drawer settings (`branch_drawer_mode_settings`)
+                        Box(
+                            Modifier.fillMaxWidth().heightIn(min = 40.dp * u).clickable {
+                                menuOpen = false
+                                val intent = android.content.Intent(context, home.oplus.SettingsActivity::class.java)
+                                context.startActivity(intent)
+                                @Suppress("DEPRECATION")
+                                (context as? android.app.Activity)?.overridePendingTransition(
+                                    R.anim.oplus_open_slide_enter,
+                                    R.anim.oplus_open_slide_exit_flexible,
+                                )
+                            }.padding(horizontal = 20.dp * u, vertical = 8.dp * u),
+                            contentAlignment = Alignment.CenterStart,
+                        ) { Label("App drawer settings", 16f * u, color = popupFg, weight = 400) }
+                    } else {
+                        sortLabels.forEachIndexed { idx, label ->
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 40.dp * u).clickable {
+                                    sortMode = idx
+                                    menuOpen = false
+                                    sortMenuOpen = false
+                                }.padding(horizontal = 20.dp * u, vertical = 8.dp * u),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Label(
+                                    label,
+                                    16f * u,
+                                    Modifier.weight(1f),
+                                    color = if (idx == sortMode) Accent else popupFg,
+                                    weight = if (idx == sortMode) 600 else 400,
+                                )
+                                if (idx == sortMode) Label("✓", 15f * u, color = Accent, weight = 700)
+                            }
                         }
                     }
                 }

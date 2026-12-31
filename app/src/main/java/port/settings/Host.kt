@@ -1,5 +1,6 @@
 package port.settings
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.provider.Settings
@@ -21,31 +22,12 @@ import home.oplus.hasCutout
 import org.json.JSONObject
 import java.io.File
 
-/** Settings rows that keep the behaviour of the old page: a system page or one of our existing screens. */
-private val destinations = mapOf(
-    "Airplane mode" to Settings.ACTION_AIRPLANE_MODE_SETTINGS, "Wi-Fi" to Settings.ACTION_WIFI_SETTINGS,
-    "Bluetooth" to Settings.ACTION_BLUETOOTH_SETTINGS, "Mobile network" to Settings.ACTION_NETWORK_OPERATOR_SETTINGS,
-    "Device Connect" to Settings.ACTION_CAST_SETTINGS, "Home screen, Lock screen & Style" to "style",
-    "Display & brightness" to Settings.ACTION_DISPLAY_SETTINGS, "Sound & vibration" to "sound",
-    "Notifications & Quick Settings" to "android.settings.ALL_APPS_NOTIFICATION_SETTINGS",
-    "Password & biometrics" to Settings.ACTION_SECURITY_SETTINGS, "Privacy and security" to Settings.ACTION_PRIVACY_SETTINGS,
-    "Safety & emergency" to "android.settings.EMERGENCY_SETTINGS", "Location" to Settings.ACTION_LOCATION_SOURCE_SETTINGS,
-    "Digital Wellbeing & Family Care" to "android.settings.DIGITAL_WELLBEING_SETTINGS",
-    "Apps" to "apps", "Battery" to "android.intent.action.POWER_USAGE_SUMMARY",
-    "Accessibility & convenience" to Settings.ACTION_ACCESSIBILITY_SETTINGS,
-    "AI" to Settings.ACTION_VOICE_INPUT_SETTINGS, "HeyTap Cloud" to Settings.ACTION_SYNC_SETTINGS,
-    "Wallet & payment" to Settings.ACTION_NFC_PAYMENT_SETTINGS, "System & update" to "update", "About device" to "about",
-    "Accounts & backup" to Settings.ACTION_SYNC_SETTINGS, "Sign in" to Settings.ACTION_SYNC_SETTINGS,
-    "Help & feedback" to Settings.ACTION_SETTINGS,
-)
-
 private var json: JSONObject? = null
 private val values = mutableStateMapOf<String, Any>()
 
-private fun SettingsActivity.go(destination: String) =
-    if (destination.contains('.')) external(destination) else open(destination)
-
 private fun SettingsActivity.applyWallpaper(wall: Any, lock: Boolean, home: Boolean) {
+    // Neither flag means Always-On Display: it shares the lock screen wallpaper.
+    val aod = !lock && !home
     runCatching {
         fun copy(suffix: String): String {
             // An asset id, the wallpaper already in use (File), the built-in default (drawable id) or an album Uri.
@@ -63,24 +45,31 @@ private fun SettingsActivity.applyWallpaper(wall: Any, lock: Boolean, home: Bool
         val id = wall as? String
         val hasLock = id != null && assets.list("wallpapers").orEmpty().contains("${id}_lock.webp")
         old.copy(
-            wall = if (lock) WallpaperSettings(file = copy(if (hasLock) "_lock" else ""),
+            wall = if (lock || aod) WallpaperSettings(file = copy(if (hasLock) "_lock" else ""),
                 depth = id != null && !hasLock && hasCutout(id)) else old.wall,
             home = if (home) WallpaperSettings(file = copy("")) else old.home,
         ).save(this)
-    }.onSuccess { Toast.makeText(this, "Wallpaper applied", Toast.LENGTH_SHORT).show() }
+    }.onSuccess {
+        Toast.makeText(this, "Wallpaper applied", Toast.LENGTH_SHORT).show()
+        editor(if (aod) "aod" else if (lock) "lock" else "home")
+    }
         .onFailure { Toast.makeText(this, "Couldn't apply wallpaper", Toast.LENGTH_SHORT).show() }
 }
 
+private fun SettingsActivity.editor(page: String) =
+    startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_EDITOR, page))
+
+/** Every row stays inside our own UI; nothing opens the Android system settings. */
 private fun SettingsActivity.styleOpen(route: String) = when (route.removePrefix("style/")) {
-    "Wallpapers" -> open("wallpapers")
+    "Wallpapers", "Carousel wallpapers" -> open("wallpapers")
     "Themes" -> open("flux")
     "Icons" -> open("icons")
-    "Launcher", "Colors" -> open("main")
-    "Home screen settings" -> open("main")
-    "Lock screen", "Always-On Display" -> startActivity(android.content.Intent(this, MainActivity::class.java))
-    "Gestures" -> external("android.settings.GESTURE_SETTINGS")
-    "Carousel wallpapers" -> external(android.content.Intent.ACTION_SET_WALLPAPER)
-    else -> external(Settings.ACTION_DISPLAY_SETTINGS)
+    "Lock screen" -> editor("lock")
+    "Always-On Display" -> editor("aod")
+    "Gestures" -> open("port:special_feature")
+    "Font", "Display size" -> open("port:display_settings")
+    "wallpapers", "flux", "icons", "main" -> open(route)
+    else -> open("main")
 }
 
 /** Hosts one of the ported Compose screens as a View in SettingsActivity's screen stack. */
@@ -117,13 +106,12 @@ fun SettingsActivity.portScreen(route: String): View {
                                 "Bluetooth" to if (on("bluetooth_on")) "On" else "Off",
                                 "airplane" to if (on(Settings.Global.AIRPLANE_MODE_ON)) "on" else "off")
                             val id = if (route == "system") "top_level_settings_oplus" else route.removePrefix("port:")
-                            Screen(data, id, values, { title ->
-                                // Only the main list is redirected; sub-pages keep their own rows.
-                                val d = if (route == "system") destinations[title] else null
-                                if (d != null) go(d)
-                                d != null
-                            }, if (route == "system") summaries else emptyMap()) {
-                                if (data.has(it)) open("port:$it") else open(it)
+                            Screen(data, id, values, if (route == "system") summaries else emptyMap()) {
+                                when {
+                                    it == "wallpaper_settings_oplus" -> open("style")
+                                    data.has(it) -> open("port:$it")
+                                    else -> open(it)
+                                }
                             }
                         }
                     }

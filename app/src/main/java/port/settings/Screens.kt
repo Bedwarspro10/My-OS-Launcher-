@@ -1,11 +1,12 @@
 package port.settings
 
-import com.coloros.lockscreen.R
-import androidx.compose.foundation.Image
+import android.content.Context
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
+import android.view.Surface
+import android.view.TextureView
 
-import android.os.Bundle
-import android.net.Uri
-import android.widget.VideoView
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.text.BasicTextField
@@ -13,7 +14,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
@@ -40,7 +40,7 @@ import com.airbnb.lottie.compose.*
 import org.json.JSONObject
 
 @Composable
-fun Screen(data: JSONObject, id: String, values: MutableMap<String, Any>, system: (String) -> Boolean,
+fun Screen(data: JSONObject, id: String, values: MutableMap<String, Any>,
            summaries: Map<String, String>, open: (String) -> Unit) {
     val screen = data.getJSONObject(id)
     val items = screen.getJSONArray("items")
@@ -74,7 +74,7 @@ fun Screen(data: JSONObject, id: String, values: MutableMap<String, Any>, system
             when (type) {
                 "header" -> Text(title, Modifier.padding(8.dp, 12.dp, 8.dp, 4.dp), color = MaterialTheme.colorScheme.primary)
                 "lottie" -> {
-                    val c by rememberLottieComposition(LottieCompositionSpec.Asset("$title.json"))
+                    val c by rememberLottieComposition(LottieCompositionSpec.Asset("settings_port/$title.json"))
                     LottieAnimation(c, iterations = LottieConstants.IterateForever, modifier = Modifier.fillMaxWidth().height(220.dp))
                 }
                 else -> {
@@ -87,10 +87,9 @@ fun Screen(data: JSONObject, id: String, values: MutableMap<String, Any>, system
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom))
                         .background(MaterialTheme.colorScheme.surface)
                         .clickable {
-                            if (system(title)) Unit
-                            else if (i.has("target")) open(i.getString("target"))
+                            if (i.has("target")) open(i.getString("target"))
                             else if (type == "list") dialog = key to i
-                            else if (type == "switch") values[key] = !(values[key] as? Boolean ?: false)
+                            else if (type == "switch") values[key] = !(values[key] as? Boolean ?: (title == "Airplane mode" && summaries["airplane"] == "on"))
                         }.padding(16.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -100,7 +99,7 @@ fun Screen(data: JSONObject, id: String, values: MutableMap<String, Any>, system
                             val sub = values[key] as? String ?: summaries[title] ?: i.optString("summary")
                             if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall)
                         }
-                        if (title == "Airplane mode") Switch(summaries["airplane"] == "on", null)
+                        if (title == "Airplane mode") Switch(values[key] as? Boolean ?: (summaries["airplane"] == "on"), { values[key] = it })
                         else if (type == "switch") Switch(values[key] as? Boolean ?: false, { values[key] = it })
                         else if (i.has("target")) Text("›", style = MaterialTheme.typography.titleLarge)
                     }
@@ -157,25 +156,51 @@ fun SearchBar(query: String, change: (String) -> Unit) {
     }
 }
 
-/** About device top card. Press and hold to play the easter egg video; release to stop. */
+/** About device top card: the live video loops; press and hold plays the fireworks, release returns. */
 @Composable
 fun AboutCard() {
     var egg by remember { mutableStateOf(false) }
     Box(
-        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)).pointerInput(Unit) {
+        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(Color.Black).pointerInput(Unit) {
             detectTapGestures(onLongPress = { egg = true }, onPress = { tryAwaitRelease(); egg = false })
         }
     ) {
-        Image(painterResource(R.drawable.about_device_top_video_last_frame_17), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        val context = LocalContext.current
-        val video = if (egg) R.raw.about_device_easter_egg_video else 0
-        if (video != 0) key(video) {
-            AndroidView({ c ->
-                VideoView(c).apply {
-                    setVideoURI(Uri.parse("android.resource://${c.packageName}/$video"))
-                    setOnPreparedListener { it.isLooping = egg; if (!egg) it.setVolume(0f, 0f); start() }
-                }
-            }, Modifier.fillMaxSize(), onRelease = { it.stopPlayback() })
+        AndroidView({ CardVideo(it) }, Modifier.fillMaxSize(),
+            update = { it.clip = if (egg) "settings/about_fireworks.mp4" else "settings/about_live.mp4" })
+    }
+}
+
+/** Muted, looping, center-cropped asset video. */
+private class CardVideo(context: Context) : TextureView(context), TextureView.SurfaceTextureListener {
+    private var player: MediaPlayer? = null
+    private var surface: Surface? = null
+    var clip = ""
+        set(value) { if (field != value) { field = value; play() } }
+
+    init { surfaceTextureListener = this }
+
+    private fun play() {
+        player?.release(); player = null
+        val target = surface ?: return
+        if (clip.isEmpty()) return
+        player = MediaPlayer().apply {
+            context.assets.openFd(clip).use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            prepare()
+            setSurface(target); isLooping = true; setVolume(0f, 0f)
+            val scale = maxOf(this@CardVideo.width / videoWidth.toFloat(), this@CardVideo.height / videoHeight.toFloat())
+            setTransform(Matrix().apply {
+                setScale(videoWidth * scale / this@CardVideo.width, videoHeight * scale / this@CardVideo.height,
+                    this@CardVideo.width / 2f, this@CardVideo.height / 2f)
+            })
+            start()
         }
+    }
+
+    override fun onSurfaceTextureAvailable(t: SurfaceTexture, w: Int, h: Int) { surface = Surface(t); play() }
+    override fun onSurfaceTextureSizeChanged(t: SurfaceTexture, w: Int, h: Int) {}
+    override fun onSurfaceTextureUpdated(t: SurfaceTexture) {}
+    override fun onSurfaceTextureDestroyed(t: SurfaceTexture): Boolean {
+        player?.release(); player = null; surface?.release(); surface = null
+        return true
     }
 }

@@ -81,7 +81,7 @@ enum class ActiveSheet {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ColorOSLockScreen() {
+fun ColorOSLockScreen(editorRequest: String? = null, onEditorRequestHandled: () -> Unit = {}) {
     var isPlaying by remember { mutableStateOf(true) }
     val live = remember { LiveSpaceState() }
     var isAlarmEnabled by remember { mutableStateOf(true) }
@@ -219,6 +219,36 @@ fun ColorOSLockScreen() {
         scope.launch { editor.enter() }
     }
 
+    fun editHome() {
+        activeSheet = ActiveSheet.NONE
+        isAod = false
+        isUnlocked = false
+        scope.launch {
+            editor.enterFromHome {
+                isUnlocked = true
+                chromeAlpha.snapTo(0f)
+                homeFade.snapTo(1f)
+                clock.snap(true)
+            }
+        }
+    }
+
+    // Settings asks for one of the editors after applying a wallpaper.
+    LaunchedEffect(editorRequest) {
+        when (editorRequest) {
+            "home" -> editHome()
+            "lock", "aod" -> {
+                activeSheet = ActiveSheet.NONE
+                isAod = false
+                isUnlocked = false
+                editor.enter()
+                editor.page.animateTo(if (editorRequest == "aod") 1f else 0f)
+            }
+            else -> return@LaunchedEffect
+        }
+        onEditorRequestHandled()
+    }
+
     // Handle back button when any sheet or unlocked state is active
     BackHandler(enabled = activeSheet != ActiveSheet.NONE || isUnlocked) {
         if (activeSheet != ActiveSheet.NONE) {
@@ -327,19 +357,7 @@ fun ColorOSLockScreen() {
                 CompositionLocalProvider(LocalFluxEditorHost provides editorHost) {
                 HomeScreen(
                     icons = editor.settings.icons,
-                    onWallpaperStyle = {
-                        activeSheet = ActiveSheet.NONE
-                        isAod = false
-                        isUnlocked = false
-                        scope.launch {
-                            editor.enterFromHome {
-                                isUnlocked = true
-                                chromeAlpha.snapTo(0f)
-                                homeFade.snapTo(1f)
-                                clock.snap(true)
-                            }
-                        }
-                    },
+                    onWallpaperStyle = { editHome() },
                     wallpaper = homeShot?.takeIf { homeSettings != WallpaperSettings() },
                     clockText = formattedTime,
                     clockSettings = homeClock,

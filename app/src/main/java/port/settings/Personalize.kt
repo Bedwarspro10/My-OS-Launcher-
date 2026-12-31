@@ -404,7 +404,7 @@ private fun ApplyScreen(wall: Any?, apply: (Any, Boolean, Boolean) -> Unit, clos
             Text("19:21", Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 70.dp), color = Color.White, fontSize = 92.sp, fontWeight = FontWeight.Light)
             Box(Modifier.statusBarsPadding().padding(14.dp)) { RoundButton(R.drawable.sp_back, close) }
             Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(Triple("Lock screen", true, false), Triple("Home screen", false, true), Triple("Both", true, true)).forEach { (label, lock, home) ->
+                listOf(Triple("Lock screen", true, false), Triple("Home screen", false, true), Triple("Both", true, true), Triple("Always-On Display", false, false)).forEach { (label, lock, home) ->
                     Button({ close(); apply(w, lock, home) }, Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xE8FFFFFF), contentColor = Color(0xFF111111))) { Text(label) }
                 }

@@ -65,6 +65,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.airbnb.android:lottie:6.6.0")
+    implementation("com.airbnb.android:lottie-compose:6.6.0")
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-svg:2.7.0")
 
     // Jetpack Compose UI (from Color-os-glass-test-main)
     implementation("androidx.activity:activity-compose:1.10.1")

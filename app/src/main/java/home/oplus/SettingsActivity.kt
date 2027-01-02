@@ -2,9 +2,7 @@ package home.oplus
 
 import com.coloros.lockscreen.R
 
-import androidx.activity.ComponentActivity
-import androidx.activity.addCallback
-import port.settings.portScreen
+import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -12,7 +10,7 @@ import android.view.*
 import android.widget.*
 
 /** Single activity holding a stack of settings screens. Every control only stores its own state. */
-class SettingsActivity : ComponentActivity() {
+class SettingsActivity : Activity() {
     val store by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
     fun flag(key: String, def: Boolean = false) = store.getBoolean(key, def)
     fun pick(key: String, def: Int = 0) = store.getInt(key, def)
@@ -25,8 +23,6 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        // A dispatcher callback so that Compose BackHandlers on the ported screens take priority.
-        onBackPressedDispatcher.addCallback(this) { back() }
         host = FrameLayout(this).apply { fitsSystemWindows = true }
         setContentView(host)
         stack.addAll(state?.getStringArrayList("stack") ?: arrayListOf(intent.getStringExtra("start") ?: "main"))
@@ -89,6 +85,9 @@ class SettingsActivity : ComponentActivity() {
             start()
         }
     }
+
+    @Deprecated("Screen stack")
+    override fun onBackPressed() = back()
 
     /** Toolbar plus scrolling column of cards. */
     fun page(title: String, fill: LinearLayout.() -> Unit): View {
@@ -194,15 +193,15 @@ class SettingsActivity : ComponentActivity() {
         "preferences" -> preferencesScreen()
         "developer" -> developerScreen()
         "animations" -> animationsScreen()
-        "system" -> portScreen(route)
+        "system" -> systemScreen()
         "about" -> aboutScreen()
         "update" -> systemUpdateScreen()
         "sound" -> soundScreen()
         "apps" -> appsScreen()
-        "style" -> portScreen(route)
-        "wallpapers" -> portScreen(route)
+        "style" -> styleScreen()
+        "wallpapers" -> wallpaperScreen()
         "icons" -> iconsScreen()
         "flux" -> fluxScreen()
-        else -> if (route.startsWith("port:")) portScreen(route) else mainScreen()
+        else -> if (route.startsWith("preview:")) previewScreen(route.substringAfter(':')) else mainScreen()
     }
 }

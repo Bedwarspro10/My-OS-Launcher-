@@ -55,33 +55,32 @@ private fun SettingsActivity.applyTheme(theme: Theme) {
     Toast.makeText(this, "Theme applied", Toast.LENGTH_SHORT).show()
 }
 
-fun SettingsActivity.fluxScreen(): View = page("All Flux themes") {
-    sections.forEach { (title, themes) ->
-        addView(context.text(title, 16f).apply { setPadding(0, dp(18), 0, dp(10)) })
-        addView(LinearLayout(context).apply {
-            themes.forEachIndexed { n, theme ->
-                val preview = FrameLayout(context).apply {
-                    background = round(0xFF333333.toInt(), 18); clipToOutline = true
-                    addView(ImageView(context).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        setImageBitmap(assets.open("wallpapers/${theme.id}_thumb.webp").use { BitmapFactory.decodeStream(it) })
-                    }, FrameLayout.LayoutParams(-1, -1))
-                    addView(TextView(context).apply {
-                        text = "10:30"; textSize = 30f; gravity = Gravity.CENTER
-                        typeface = Typeface.createFromAsset(assets, theme.font.asset)
-                        setTextColor(theme.tint ?: Color.argb(220, 255, 255, 255))
-                    }, FrameLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) })
-                    setOnTouchListener { v, e ->
-                        val s = if (e.actionMasked == MotionEvent.ACTION_DOWN) .95f else 1f
-                        if (e.actionMasked != MotionEvent.ACTION_MOVE)
-                            v.animate().scaleX(s).scaleY(s).setDuration(220).setInterpolator(curve).start()
-                        false
+private val subtitles = mapOf("Sublime Grandeur" to "Low sun on rough peaks.",
+    "Live Clock" to "Savour every fleeting moment.", "Make Your Moment" to "Live on purpose and make each day count.",
+    "Chase the Light" to "Every great dream begins with a dreamer.")
+
+fun SettingsActivity.fluxScreen(): View {
+    val list = page("All Flux themes") {
+        card { add(row("My themes", "Manage your themes.") { open("style") }) }
+        sections.forEach { (title, themes) ->
+            addView(context.text(title, 15f).apply { setPadding(dp(4), dp(10), 0, 0) })
+            subtitles[title]?.let { addView(context.text(it, 12f, com.coloros.lockscreen.R.color.label2).apply { setPadding(dp(4), 0, 0, 0) }) }
+            addView(LinearLayout(context).apply {
+                themes.forEachIndexed { n, theme ->
+                    val preview = frame(18) { applyTheme(theme) }.apply {
+                        addView(image(asset("wallpapers/${theme.id}_thumb.webp")), FrameLayout.LayoutParams(-1, -1))
+                        addView(clock(theme.font, 46f, theme.tint, "10:30"),
+                            FrameLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
                     }
-                    setOnClickListener { this@fluxScreen.applyTheme(theme) }
+                    addView(preview, LinearLayout.LayoutParams(0, dp(232), 1f).apply { if (n > 0) marginStart = dp(8) })
                 }
-                addView(preview, LinearLayout.LayoutParams(0, dp(220), 1f).apply { if (n > 0) marginStart = dp(8) })
-            }
-        })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(8) })
+        }
+        setPadding(dp(16), 0, dp(16), dp(96))
     }
-    card { add(row("All wallpapers") { open("wallpapers") }) }
+    return FrameLayout(this).apply {
+        addView(list, FrameLayout.LayoutParams(-1, -1))
+        addView(pill("All wallpapers") { open("wallpapers") },
+            FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(20) })
+    }
 }
